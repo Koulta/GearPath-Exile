@@ -58,7 +58,7 @@ files (.dll/.exe), only Lua code and data.
 ## App updates
 
 With **Update GearPath Exile automatically** ticked (the default), the app checks
-GitHub Releases on start and every 6 hours. When there's a newer version it:
+`updates/latest.json` in github.com/Koulta/GearPath-Exile on start and every 6 hours. When there's a newer version it:
 
 1. downloads the update package and checks its **SHA-256** fingerprint (a corrupted
    or tampered download is refused and nothing changes),
@@ -69,8 +69,11 @@ Your builds (`builds\`), game data (`pob\`) and settings are never touched. To u
 the last update: `py app_update.py --rollback`. The line under the status shows the
 version you're on.
 
-Developers: `py make_release.py 0.3.1` builds the release files; publish them as a
-GitHub release tagged `v0.3.1` in the repo named in `version.json`.
+Developers: `py make_release.py 0.3.1 "What changed"` writes the new package to
+`updates\`. Commit and push it (GitHub Desktop) and every copy updates itself.
+
+**New install:** download the code from GitHub (Code → Download ZIP), unzip, and run
+`GearPath Exile.bat`. On first start it downloads the game data (about 1,300 files).
 
 ## Your build
 

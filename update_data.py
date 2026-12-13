@@ -134,6 +134,7 @@ def prepare(log=print, check_only=False):
     """Check GitHub and, if there's new data, download and verify it in pob.new\\.
     Safe to run while the engine is using pob\\. Returns what commit() needs, or None."""
     recover()
+    os.makedirs(POB, exist_ok=True)   # a fresh install (e.g. GitHub "Download ZIP") has no data yet
     sha, date, message = fetch_latest()
     state = read_state()
     if state.get("commit") == sha:

@@ -1,7 +1,8 @@
 """GearPath Exile - update the app itself from GitHub Releases.
 
 How a release is found and trusted:
-  1. Ask GitHub for the latest release of the repo in version.json.
+  1. Read updates/latest.json from the repo in version.json (GitHub Releases are
+     used instead if that file doesn't exist).
   2. If its tag (e.g. v0.3.0) is newer than our version, download its
      GearPath-Exile-<version>.zip and the matching .sha256 file.
   3. Check the SHA-256. A mismatch means a broken or tampered download: stop.
@@ -23,7 +24,7 @@ BACKUP = os.path.join(HERE, ".backup")
 STATE = os.path.join(os.environ.get("APPDATA", HERE), "GearPath Exile", "app_update.json")
 USER_AGENT = "GearPath-Exile-Updater"
 # Folders and files a release never overwrites.
-KEEP = ("builds/", "pob/", ".backup/", "__pycache__/")
+KEEP = ("builds/", "pob/", ".backup/", "__pycache__/", "updates/", "release/")
 REQUIRED = ("version.json", "overlay.pyw", "engine.lua", "gpx.py")
 
 
@@ -55,6 +56,15 @@ def http_get(url, accept=None):
 
 
 def fetch_latest_release(repo):
+    """The update channel: updates/latest.json in the repo, falling back to GitHub Releases."""
+    raw = f"https://raw.githubusercontent.com/{repo}/main/updates/"
+    try:
+        m = json.loads(http_get(raw + "latest.json"))
+        zip_name = f"GearPath-Exile-{m['version']}.zip"
+        return {"tag": "v" + m["version"], "name": m["version"], "notes": m.get("notes", ""),
+                "assets": {zip_name: raw + zip_name, zip_name + ".sha256": raw + zip_name + ".sha256"}}
+    except Exception:  # noqa: BLE001
+        pass
     data = json.loads(http_get(f"https://api.github.com/repos/{repo}/releases/latest", "application/vnd.github+json"))
     assets = {a["name"]: a["browser_download_url"] for a in data.get("assets", [])}
     return {"tag": data["tag_name"], "name": data.get("name") or data["tag_name"],
