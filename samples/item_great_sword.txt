@@ -1,0 +1,11 @@
+Item Class: Two Hand Swords
+Rarity: Rare
+Doom Reaver
+Dread Longsword
+--------
+Item Level: 81
+--------
+168% increased Physical Damage
+Adds 20 to 38 Physical Damage
++3 to Level of all Melee Skills
+18% increased Attack Speed

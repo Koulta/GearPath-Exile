@@ -1,0 +1,200 @@
+# GearPath Exile – Milestone 1 proof of concept (Windows)
+
+Copy an item in game, and this tells you the real change to your DPS, Life, EHP and
+resistances, worked out by Path of Building's own calculation engine, with a verdict
+(Upgrade / Sidegrade / Skip) and an upgrade tier.
+
+It is read-only: it never reads game memory and never touches game files. With the
+default Ctrl+C hotkey it sends nothing to the game at all. With a custom hotkey it
+sends exactly one Ctrl+C (the game's own copy command) per key press. It uses your installed Path of Building 2 without
+changing anything in its folder.
+
+```
+  Doom Reaver, Dread Longsword  (Two Hand Sword)
+  Slot: Weapon 1  -  replaces Grim Edge, Ritual Sword
+  Verdict: UPGRADE   Tier: Legendary
+  --------------------------------------------
+  DPS                  9.9 ->       82.4   +735.3%
+  Life               665.0 ->      623.0     -6.3%
+  EHP                501.3 ->      469.7     -6.3%
+  Build load 0.64s, comparison 10 ms
+```
+
+## What you need
+
+- **Nothing from Path of Building to install.** A newer copy of Path of Building 2's
+  calculation code and game data (with the PoE 2 1.0 items and skills) is bundled in
+  `pob\`. See `pob\POB_VERSION.txt` for the exact version. To use your installed
+  Path of Building instead, tick **Calculate with my installed Path of Building** in
+  Settings (or pass `--installed-pob`).
+- **Python 3** (the `py` launcher from python.org).
+
+Nothing else to install: the LuaJIT engine that runs Path of Building in the
+background is included in `bin\`.
+
+## Game database
+
+`gearpath-db.json` holds the game data the overlay will score items with, made from
+the bundled Path of Building data:
+
+| Section | What's in it |
+|---|---|
+| `bases` | 1,609 item bases: type, tags, implicit, requirements, weapon/armour stats |
+| `mods` | 10,833 mods with affix name, prefix/suffix, item level, **tier (T1 = best)**, what they roll on |
+| `gems` | 1,244 skill and support gems: tags, requirements, max level |
+| `uniques` | 443 uniques with their mods |
+| `keystones` | All keystone passives |
+
+**Keeping it current (automatic):** with **Keep game data up to date automatically**
+ticked (the default), the app checks GitHub when it starts and every 6 hours while it
+runs. New data downloads and gets checked in the background while you keep playing;
+the engine only pauses for a few seconds to swap it in. The line under the status
+shows which version you're on and when it last checked. You can still click
+**Check for data update** (or double-click `Update game data.bat`) any time. It asks GitHub what changed in Path of
+Building's data, downloads only those files, checks they load, then swaps them in and
+rebuilds the database. If anything fails, nothing changes. It never downloads program
+files (.dll/.exe), only Lua code and data.
+
+## App updates
+
+With **Update GearPath Exile automatically** ticked (the default), the app checks
+GitHub Releases on start and every 6 hours. When there's a newer version it:
+
+1. downloads the update package and checks its **SHA-256** fingerprint (a corrupted
+   or tampered download is refused and nothing changes),
+2. checks the package really is GearPath Exile and matches its version number,
+3. backs up every file it replaces to `.backup\`, installs, and restarts itself.
+
+Your builds (`builds\`), game data (`pob\`) and settings are never touched. To undo
+the last update: `py app_update.py --rollback`. The line under the status shows the
+version you're on.
+
+Developers: `py make_release.py 0.3.1` builds the release files; publish them as a
+GitHub release tagged `v0.3.1` in the repo named in `version.json`.
+
+## Your build
+
+`builds\KoultaKnight-GearPath.xml` is your Duelist with the Hypnotic Scalpel and
+Sword Slash added (the public Path of Building release can't import 1.0 weapons yet).
+Support gems aren't in it, so DPS reads lower than in game; % changes still compare
+like for like.
+
+## The overlay (recommended)
+
+Double-click **`GearPath Exile.bat`**. The settings window opens:
+
+1. **Your build:** click **Browse…** and pick a text file with your Path of Building
+   code (Import/Export Build → Generate → Copy, paste into e.g. `mybuild.txt`) or a
+   saved `.xml` build.
+2. **Check-item hotkey:** leave it on **Ctrl+C** (default), pick a preset, or type any
+   combo such as `Ctrl+Alt+Q`, `Alt+D` or `F3`. Modifiers: Ctrl, Alt, Shift, Win.
+   Keys: A–Z, 0–9, F1–F12.
+3. **Save and apply.** After about 5 seconds the status says **Ready**. Press
+   **Test with sample item** to see a card.
+
+In game, hover an item and press your hotkey. A card with a glowing tier border
+appears by your cursor: verdict, tier, slot, DPS/Life/EHP bars and resistance
+changes. Click it or press Esc to close; it also fades after 10 seconds.
+
+How the two hotkey modes work:
+
+| Mode | What happens on a key press |
+|---|---|
+| **Ctrl+C** (default) | You press the game's own copy key. The app doesn't hook the key; it notices the clipboard changed, and if it holds a PoE item it reads it once |
+| **Any other key** | The app waits for you to let go of the modifiers, sends one Ctrl+C to the game, then reads the clipboard once |
+
+**Focus and Also value:** choose what the verdict cares about.
+
+| Focus | DPS weight | Survivability (EHP) weight |
+|---|---|---|
+| Balanced (default) | 1 | 1 |
+| Damage first | 1.5 | 0.5 |
+| Survival first | 0.5 | 1.5 |
+| Leveling (speed) | 1 | 0.75, plus movement speed |
+
+Up to three **Also value** picks (movement speed, life, ES, armour, evasion, each
+resistance or all elemental, hit chance, attack/cast speed, crit, mana, spirit, block)
+add weight to those stats and show them on the card. Resistances only count up to
+the 75% cap, so overcapping earns nothing.
+
+Verdicts: **Upgrade** if the weighted gain is at least 3%. **Sidegrade** if it gains
+something and the result is within 3% either way: a close call, so you decide.
+**Skip** only for a clear loss, or if it drops a capped resistance below the cap.
+
+**Reload my build when the file changes** (on by default): save your build in Path
+of Building and the app reloads it within a couple of seconds. No need to press
+Save and apply.
+
+**Only when Path of Exile 2 is the active window** (on by default) means the app
+ignores items copied anywhere else, like a trade site.
+
+Settings are saved in `%APPDATA%\GearPath Exile\settings.json`. If a hotkey is already
+used by another program (an Awakened PoE Trade or Exiled Exchange key, say), the status
+tells you to pick another.
+
+## Command-line version
+
+1. **Test with the samples:** double-click `run_samples.bat`. You should see four cards.
+2. **Check a real item against your build:**
+    1. In Path of Building, open your character, go to **Import/Export Build**, click
+       **Generate**, then **Copy**. Paste the code into a text file, for example
+       `mybuild.txt`.
+    2. In game, hover an item and press **Ctrl+C**.
+    3. Drag `mybuild.txt` onto `check_item.bat`.
+
+Or from a command prompt in this folder:
+
+```
+py gpx.py --build mybuild.txt --item clipboard
+py gpx.py --build mybuild.txt --item clipboard --slot "Ring 2"
+py gpx.py --build mybuild.txt --item someitem.txt --json
+```
+
+`--build` also takes a saved Path of Building `.xml` build.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `overlay.pyw`, `GearPath Exile.bat` | The overlay: settings window, hotkey and result cards |
+| `gpx.py` | The command you run. Decodes your build code, runs the engine, scores the result and prints the card |
+| `engine.lua` | Runs Path of Building headless, swaps the item into every valid slot and returns before/after stats. `--serve` keeps it running for the overlay |
+| `pob\` | Bundled Path of Building 2 code and game data (MIT licence) |
+| `builds\` | Your fixed build |
+| `gearpath_patches.lua` | Corrections to Path of Building's new 1.0 data, each following GGG's own data (see the file) |
+| `gearpath-db.json`, `export_db.lua` | The game database and the script that builds it |
+| `app_update.py`, `version.json`, `make_release.py` | App auto-updater, current version, release builder |
+| `update_data.py`, `Update game data.bat` | One-click data refresh from GitHub |
+| `HeadlessWrapper.lua` | Lets Path of Building run without its window. Installed copies don't include it, so this one comes from PoB's source |
+| `bin\luajit.exe`, `bin\lua51.dll` | LuaJIT, built at the version Path of Building pins |
+| `check_item.bat`, `run_samples.bat` | Double-click helpers |
+| `samples\` | A small sample Duelist build and four example items |
+
+## What the PoC proved
+
+- **Real PoB numbers work headless.** Swapping an item and recalculating takes
+  **6–26 ms** per item once the build is loaded.
+- **Cold start is the only slow part:** about 4 seconds to start Path of Building and
+  0.4 seconds to load a build. The real overlay keeps it running in the background.
+
+## Known limits
+
+- First Windows run: this was built and tested on Linux, and this package hasn't run on
+  Windows yet. If something fails, send the error text.
+- The overlay uses plain Windows windows (tkinter) for now; the animated Tauri
+  overlay from the mockup comes later. Controller support isn't in yet.
+- Build changes in PoB aren't picked up live: press **Save and apply** to reload.
+- No Item Power score yet: that needs the auto stat weights (milestone 2).
+- Weapon-swap sets are skipped. Three-set Master at Arms builds need a setting for
+  which sets count.
+- Verdict thresholds are starting values and need tuning.
+
+## Credits and licences
+
+- [Path of Building Community for PoE 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2):
+  MIT licence, © David Gowor and contributors. `HeadlessWrapper.lua` comes from its source.
+- Game data in `pob\Data` and `gearpath-db.json` is © Grinding Gear Games, as
+  extracted by Path of Building. GearPath Exile is free and non-commercial.
+- [LuaJIT](https://luajit.org): MIT licence, © Mike Pall (see `bin\LuaJIT-COPYRIGHT.txt`).
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.

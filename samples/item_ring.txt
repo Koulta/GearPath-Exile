@@ -1,0 +1,10 @@
+Item Class: Rings
+Rarity: Rare
+Blood Loop
+Ruby Ring
+--------
+Item Level: 61
+--------
++60 to maximum Life
++30% to Fire Resistance
++25% to Cold Resistance

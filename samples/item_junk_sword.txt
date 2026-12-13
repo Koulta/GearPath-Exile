@@ -1,0 +1,9 @@
+Item Class: Two Hand Swords
+Rarity: Rare
+Grim Shard
+Corroded Longsword
+--------
+Item Level: 12
+--------
++18 to Strength
+12% increased Rarity of Items found

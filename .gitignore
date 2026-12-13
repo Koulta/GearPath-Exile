@@ -1,0 +1,13 @@
+# Player-specific and generated files (never in the repo)
+builds/
+__pycache__/
+.backup/
+release/
+pob.new/
+pob.old/
+*.tmp
+gearpath-db.json.new
+
+# Path of Building data is shipped in the -full.zip release and kept current by
+# update_data.py; it isn't stored in this repo.
+pob/

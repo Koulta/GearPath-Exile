@@ -1,0 +1,10 @@
+Item Class: Boots
+Rarity: Rare
+Storm Stride
+Rawhide Boots
+--------
+Item Level: 66
+--------
+30% increased Movement Speed
++71 to maximum Life
++35% to Lightning Resistance
