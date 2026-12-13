@@ -23,6 +23,7 @@ local dkjson = require("dkjson")
 -- GearPath's data corrections (see gearpath_patches.lua).
 local fp = io.open(scriptDir .. "/gearpath_patches.lua", "r")
 if fp then fp:close(); dofile(scriptDir .. "/gearpath_patches.lua") end
+local ItemPower = dofile(scriptDir .. "/itempower.lua")
 
 local function readFile(path)
 	local f = assert(io.open(path, "rb"), "cannot open " .. path)
@@ -132,6 +133,7 @@ local function compare(raw, forcedSlot)
 	return {
 		ok = true,
 		item = { name = item.name, base = item.baseName, rarity = item.rarity, type = item.base.type },
+		itemPower = ItemPower.score(item),
 		before = before,
 		results = results,
 		labels = STATS,

@@ -176,6 +176,20 @@ def tier(net: float, v: str) -> str:
     return "Legendary" if net >= 30 else "Epic" if net >= 15 else "Rare" if net >= 5 else "Uncommon"
 
 
+KEEP_AT = 55   # Item Power (or "for its level") at which a Skip still says "Keep"
+
+
+def keep_reason(ip, verdict_):
+    """A Skip for your build can still be a strong item worth keeping (alt, trade, craft)."""
+    if not ip or ip.get("unique") or verdict_ != "SKIP":
+        return None
+    if ip.get("power", 0) >= KEEP_AT:
+        return "strong mods"
+    if ip.get("forLevel", 0) >= KEEP_AT:
+        return "strong for its level"
+    return None
+
+
 def score(r, prefs=None):
     """Pick the best slot for the item and work out changes, verdict and tier,
     weighted by what the player said they're chasing."""
@@ -197,8 +211,10 @@ def score(r, prefs=None):
     best = max(scored, key=lambda s: s[0])
     net, res, d, drop, v = best
     chased = [k for k in w if k not in ("FullDPS", "TotalEHP")]
+    ip = r.get("itemPower")
     return {"res": res, "delta": d, "drop": drop, "verdict": v, "tier": tier(net, v), "net": net,
-            "labels": labels, "scored": scored, "chased": chased}
+            "labels": labels, "scored": scored, "chased": chased,
+            "itemPower": ip, "keep": keep_reason(ip, v)}
 
 
 def main():
@@ -234,6 +250,15 @@ def main():
     print(f"  {it['name']}  ({it['type']})")
     print(f"  Slot: {res['slot']}  -  replaces {res['replaces']}")
     print(f"  Verdict: {v}   Tier: {sc['tier']}   (weighted {sc['net']:+.1f}%, focus: {a.focus})")
+    ip = sc["itemPower"]
+    if ip and ip.get("unique"):
+        print("  Item Power: unique (not graded)")
+    elif ip:
+        print(f"  Item Power: {ip['power']}   for its level: {ip['forLevel']}   (item level {ip.get('itemLevel')})")
+        for m in ip["mods"][:6]:
+            print(f"    {'??' if m.get('unknown') else 'T%d/%d' % (m['tier'], m['tiers']):<6} {m['line']}")
+    if sc["keep"]:
+        print(f"  KEEP: {sc['keep']} (not an upgrade for this build, but a good item)")
     print("  " + "-" * 44)
     extra = [k for k in sc["chased"] if k not in RES_KEYS and k not in ("Life", "Armour", "Evasion")]
     for key in ["FullDPS", "Life", "TotalEHP", "Armour", "Evasion"] + extra + RES_KEYS:

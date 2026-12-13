@@ -1,4 +1,4 @@
 {
-  "version": "0.3.1",
-  "notes": "Licence: GearPath Exile is now MIT licensed, and THIRD_PARTY_NOTICES.md credits Path of Building, LuaJIT and luautf8. Fresh installs also download Path of Building's licence notices."
+  "version": "0.4.0",
+  "notes": "Item Power: every item gets a 0-100 score from its mod tiers and rolls, the card shows the top mod tiers, and good items that aren't upgrades get a KEEP tag."
 }

@@ -599,6 +599,19 @@ class App:
         tk.Label(inner, text=text, bg=PANEL, fg=TEXT, font=("Segoe UI", 10)).pack()
         self.place_card(c)
 
+    @staticmethod
+    def power_color(p):
+        return TIER_COLORS["Legendary"] if p >= 70 else TIER_COLORS["Epic"] if p >= 50 else \
+            TIER_COLORS["Rare"] if p >= 30 else TIER_COLORS["Uncommon"] if p >= 15 else TIER_COLORS["Junk"]
+
+    @staticmethod
+    def tier_tag_color(m):
+        if m.get("unknown"):
+            return MUTED
+        frac = (m["tiers"] - m["tier"]) / max(m["tiers"] - 1, 1)
+        return TIER_COLORS["Legendary"] if frac >= 0.85 else TIER_COLORS["Epic"] if frac >= 0.6 else \
+            TIER_COLORS["Rare"] if frac >= 0.35 else MUTED
+
     def show_card(self, r):
         sc = gpx.score(r, {"focus": self.s.get("focus"), "chase": self.s.get("chase")})
         tier, verdict, res, d = sc["tier"], sc["verdict"], sc["res"], sc["delta"]
@@ -606,9 +619,30 @@ class App:
         c, inner = self.new_card(color)
         head = tk.Frame(inner, bg=PANEL)
         head.pack(fill="x")
-        tk.Label(head, text=f"{tier.upper()} · {verdict}", bg=PANEL, fg=color, font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Label(head, text=f"{tier.upper()} · {verdict}", bg=PANEL, fg=color, font=("Segoe UI", 9, "bold")).pack(side="left", anchor="n")
+        ip = sc.get("itemPower")
+        if ip and not ip.get("unique"):
+            pw = tk.Frame(head, bg=PANEL)
+            pw.pack(side="right")
+            tk.Label(pw, text=str(ip["power"]), bg=PANEL, fg=self.power_color(ip["power"]), font=("Georgia", 20, "bold")).pack(anchor="e")
+            tk.Label(pw, text="ITEM POWER", bg=PANEL, fg=MUTED, font=("Segoe UI", 7, "bold")).pack(anchor="e")
+        if sc.get("keep"):
+            tk.Label(inner, text=f"KEEP · {sc['keep']}", bg="#0f2a27", fg="#35d6c6", font=("Segoe UI", 8, "bold"), padx=6, pady=2).pack(anchor="w", pady=(4, 0))
         tk.Label(inner, text=r["item"]["name"], bg=PANEL, fg=color, font=("Georgia", 14)).pack(pady=(6, 0))
-        tk.Label(inner, text=f"{res['slot']} · replaces {res['replaces']}", bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack()
+        sub = f"{res['slot']} · replaces {res['replaces']}"
+        if ip and ip.get("itemLevel"):
+            sub += f" · ilvl {ip['itemLevel']}"
+        tk.Label(inner, text=sub, bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack()
+        if ip and not ip.get("unique") and ip.get("mods"):
+            mods = tk.Frame(inner, bg=PANEL)
+            mods.pack(fill="x", pady=(6, 0))
+            for m in ip["mods"][:3]:
+                row = tk.Frame(mods, bg=PANEL)
+                row.pack(fill="x")
+                tag = "–" if m.get("unknown") else f"T{m['tier']}"
+                tk.Label(row, text=tag, bg=PANEL, fg=self.tier_tag_color(m), font=("Segoe UI", 9, "bold"), width=4, anchor="w").pack(side="left")
+                tk.Label(row, text=m["line"], bg=PANEL, fg=TEXT, font=("Segoe UI", 9), anchor="w").pack(side="left")
+            tk.Label(inner, text=f"For its level: {ip['forLevel']}", bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="e")
         tk.Frame(inner, bg="#6b5236", height=1, width=260).pack(pady=8)
         rows = [("DPS", "FullDPS"), ("Life", "Life"), ("EHP", "TotalEHP")]
         # Stats the player chose to chase (resistances are listed below the bars).

@@ -55,6 +55,24 @@ Building's data, downloads only those files, checks they load, then swaps them i
 rebuilds the database. If anything fails, nothing changes. It never downloads program
 files (.dll/.exe), only Lua code and data.
 
+## Item Power
+
+Every rare and magic item gets an **Item Power** score (0–100) in the card's corner,
+graded against GGG's own mod data (as extracted by Path of Building), independent
+of your build:
+
+- Each mod is matched to the mod it came from, among those that can roll on that
+  base. Its **tier** (T1 = best that exists) and its **roll** within the tier's
+  range are scored: 75% tier, 25% roll.
+- Item Power = the mods' scores added up, against a perfect 6-affix rare.
+- **For its level** grades the same mods only against tiers that can exist at the
+  item's level, so a great early item still scores well.
+- The card lists the three best mods with their tiers.
+
+An item that's a **Skip** for your build but has Item Power or "for its level" of 55+
+gets a **KEEP** tag (strong mods / strong for its level): worth keeping for an alt,
+trading or crafting, instead of salvaging. Uniques aren't graded.
+
 ## App updates
 
 With **Update GearPath Exile automatically** ticked (the default), the app checks
@@ -164,6 +182,7 @@ py gpx.py --build mybuild.txt --item someitem.txt --json
 | `engine.lua` | Runs Path of Building headless, swaps the item into every valid slot and returns before/after stats. `--serve` keeps it running for the overlay |
 | `pob\` | Bundled Path of Building 2 code and game data (MIT licence) |
 | `builds\` | Your fixed build |
+| `itempower.lua` | Item Power grading |
 | `gearpath_patches.lua` | Corrections to Path of Building's new 1.0 data, each following GGG's own data (see the file) |
 | `gearpath-db.json`, `export_db.lua` | The game database and the script that builds it |
 | `app_update.py`, `version.json`, `make_release.py` | App auto-updater, current version, release builder |
