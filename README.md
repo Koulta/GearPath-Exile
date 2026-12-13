@@ -55,6 +55,37 @@ Building's data, downloads only those files, checks they load, then swaps them i
 rebuilds the database. If anything fails, nothing changes. It never downloads program
 files (.dll/.exe), only Lua code and data.
 
+## Working with Path of Building 2
+
+Path of Building 2 is where you edit your build; GearPath Exile follows it.
+
+- **Follow my latest Path of Building 2 save:** GearPath uses whichever build you
+  saved last in Path of Building 2 (`Documents\Path of Building (PoE2)\Builds`).
+  Import your character, press Ctrl+S, and GearPath switches to it in ~2 seconds.
+- **Remember my gear & skills:** once a build is right, click this. From then on,
+  any equipment slot or skill setup a later import comes back *without* (e.g. 1.0
+  items Path of Building can't import yet) is filled from memory. Anything the
+  import does have always wins, so when Path of Building fully supports 1.0 nothing
+  gets filled. The settings window lists what was filled.
+- **I'm wearing this** (on a card): equip an item, copy it, click this. GearPath
+  uses it for that slot right away and keeps it until your next Path of Building save
+  includes the slot.
+- **Send build to Path of Building:** writes GearPath's complete build to your
+  Builds folder as `<name> (GearPath).xml`.
+
+GearPath never changes your Path of Building install or your own build files; it
+only reads them (and writes the separate "(GearPath)" copy when you ask).
+
+## Your progress and build match
+
+- **Your progress** (Act 1–4, Interludes, Endgame): applies the quest rewards from
+  earlier acts (+Life, +Spirit, +resistances), the act's elemental resistance
+  penalty, and normal monsters near your level. Pick "Use my build's settings" to
+  keep what's saved in the build.
+- **Character sheet:** type Life, ES, Fire res and your main skill's DPS from the
+  game. The window shows **Build match: 97%** (yours/game for each). Below 95%,
+  every card warns that its numbers may be off.
+
 ## Item Power
 
 Every rare and magic item gets an **Item Power** score (0–100) in the card's corner,
@@ -85,7 +116,7 @@ With **Update GearPath Exile automatically** ticked (the default), the app check
 
 Your builds (`builds\`), game data (`pob\`) and settings are never touched. To undo
 the last update: `py app_update.py --rollback`. The line under the status shows the
-version you're on.
+version you're on, and **Check for GearPath update** checks right away.
 
 Developers: `py make_release.py 0.3.1 "What changed"` writes the new package to
 `updates\`. Commit and push it (GitHub Desktop) and every copy updates itself.

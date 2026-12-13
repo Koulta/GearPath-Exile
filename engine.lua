@@ -97,6 +97,115 @@ local function loadBuild(xmlPath)
 	tLoad = os.clock() - t0
 end
 
+-- Where the player is in the campaign: 1-4 = Act 1-4, 5 = Interludes, 6 = Endgame.
+-- Quest rewards from earlier acts are counted as done, the elemental resistance
+-- penalty matches the act, and enemies are normal monsters near your level.
+local RES_PENALTY = { 0, -10, -20, -30, -40, -60 }
+local function applyProgress(cfg)
+	if type(cfg) ~= "table" or not cfg.act then return end
+	local act = math.max(1, math.min(6, tonumber(cfg.act) or 1))
+	local inp = build.configTab.input
+	for _, q in ipairs(data.questRewards or {}) do
+		if q.useConfig ~= false and q.Stat then
+			inp["quest" .. q.Description .. q.Area .. q.Info] = (q.Act < act) or (act == 6)
+		end
+	end
+	inp.resistancePenalty = RES_PENALTY[act]
+	inp.enemyIsBoss = cfg.enemyIsBoss or "None"
+	inp.enemyLevel = tonumber(cfg.enemyLevel) or math.min(84, (build.characterLevel or 1) + 2)
+	build.configTab:BuildModList()
+	settle()
+end
+
+-- ---------------------------------------------------------------- PoB2 sync
+-- "Memory": gear and skill setups GearPath remembers. After a build loads, any
+-- equipment slot that's empty and any remembered skill setup that's missing gets
+-- filled from memory (e.g. 1.0 items the installed Path of Building can't import
+-- yet). What the build already has always wins.
+local GEAR_SLOTS = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots",
+	"Amulet", "Ring 1", "Ring 2", "Belt" }
+
+local function groupText(g)
+	local t = { "Label: " .. (g.label or "") }
+	for _, gem in ipairs(g.gemList or {}) do
+		local prefix = gem.skillId and ("skillId:" .. gem.skillId .. " ") or ""
+		t[#t + 1] = string.format("%s%s %d/%d %s 1", prefix, gem.nameSpec or "", gem.level or 1, gem.quality or 0,
+			gem.enabled == false and "DISABLED" or "")
+	end
+	return table.concat(t, "\n") .. "\n"
+end
+
+local function snapshot()
+	local items, skills = {}, {}
+	for _, slot in ipairs(GEAR_SLOTS) do
+		local sl = build.itemsTab.slots[slot]
+		local it = sl and build.itemsTab.items[sl.selItemId or 0]
+		if it then items[slot] = it.raw or it:BuildRaw() end
+	end
+	for i, g in ipairs(build.skillsTab.socketGroupList) do
+		if g.label and g.label:match("%S") and g.gemList and #g.gemList > 0 then
+			skills[#skills + 1] = { label = g.label, text = groupText(g), main = (i == build.mainSocketGroup) }
+		end
+	end
+	return { items = items, skills = skills }
+end
+
+local function fillGaps(memory)
+	if type(memory) ~= "table" then return {} end
+	local filled = {}
+	for slot, entry in pairs(memory.items or {}) do
+		local raw, force = entry, false
+		if type(entry) == "table" then raw, force = entry.raw, entry.force end
+		local sl = build.itemsTab.slots[slot]
+		if sl and raw and (force or not build.itemsTab.items[sl.selItemId or 0]) then
+			local it = new("Item"):Item(raw)
+			if it.base then
+				build.itemsTab:AddItem(it, true)
+				sl:SetSelItemId(it.id)
+				filled[#filled + 1] = slot .. ": " .. (it.name or "?")
+			end
+		end
+	end
+	build.itemsTab:PopulateSlots()
+	local mainLabel
+	for _, sk in ipairs(memory.skills or {}) do
+		local have
+		for _, g in ipairs(build.skillsTab.socketGroupList) do
+			if g.label == sk.label then have = g; break end
+		end
+		if not have then
+			build.skillsTab:PasteSocketGroup(sk.text)
+			filled[#filled + 1] = "skill: " .. sk.label
+		end
+		if sk.main then mainLabel = sk.label end
+	end
+	if mainLabel then
+		for i, g in ipairs(build.skillsTab.socketGroupList) do
+			if g.label == mainLabel then build.mainSocketGroup = i; g.includeInFullDPS = true end
+		end
+	end
+	settle()
+	return filled
+end
+
+local function saveTo(path)
+	local f = assert(io.open(path, "w"))
+	f:write(build:SaveDB("GearPath"))
+	f:close()
+	return path
+end
+
+-- The build's own numbers, to compare with the character sheet in game.
+local function baseline()
+	local o = build.calcsTab.mainOutput
+	return {
+		level = build.characterLevel, Life = o.Life, EnergyShield = o.EnergyShield, Mana = o.Mana,
+		Spirit = o.Spirit, FireResist = o.FireResist, ColdResist = o.ColdResist,
+		LightningResist = o.LightningResist, ChaosResist = o.ChaosResist,
+		DPS = (o.FullDPS and o.FullDPS > 0) and o.FullDPS or o.CombinedDPS,
+	}
+end
+
 -- Compare one item (raw text as copied in game) against the loaded build.
 local function compare(raw, forcedSlot)
 	raw = raw:gsub("\r\n", "\n")
@@ -150,7 +259,7 @@ if args[1] == "--serve" then
 	-- Server mode for the overlay: load the build once, then answer one JSON
 	-- request per line on stdin: {"item": "<text>", "slot": "", "build": "<xml path>"}.
 	loadBuild(args[2])
-	emit({ ready = true, loadSeconds = tLoad })
+	emit({ ready = true, loadSeconds = tLoad, baseline = baseline() })
 	for line in io.stdin:lines() do
 		local req = dkjson.decode(line)
 		if type(req) ~= "table" then
@@ -158,8 +267,16 @@ if args[1] == "--serve" then
 		else
 			local ok, res = pcall(function()
 				if req.build and req.build ~= "" then loadBuild(req.build) end
+				if req.snapshot then return { ok = true, memory = snapshot() } end
+				if req.saveTo then return { ok = true, saved = saveTo(req.saveTo) } end
+				local filled
+				if req.memory then filled = fillGaps(req.memory) end
+				if req.progress then applyProgress(req.progress) end
+				if filled and not req.item then
+					return { ok = true, filled = filled, baseline = baseline() }
+				end
 				if req.item then return compare(req.item, req.slot) end
-				return { ok = true, reloaded = true, loadSeconds = tLoad }
+				return { ok = true, reloaded = true, loadSeconds = tLoad, baseline = baseline() }
 			end)
 			emit(ok and res or { ok = false, error = tostring(res) })
 		end
@@ -168,4 +285,5 @@ if args[1] == "--serve" then
 end
 
 loadBuild(args[1])
+if args[4] and args[4] ~= "" then applyProgress({ act = tonumber(args[4]) }) end
 emit(compare(readFile(args[2]), args[3]))

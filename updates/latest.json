@@ -1,4 +1,4 @@
 {
-  "version": "0.4.0",
-  "notes": "Item Power: every item gets a 0-100 score from its mod tiers and rolls, the card shows the top mod tiers, and good items that aren't upgrades get a KEEP tag."
+  "version": "0.5.0",
+  "notes": "Path of Building 2 link (follow your latest save, remember gear & skills to fill import gaps, I'm wearing this, send build back), Your progress (quest rewards, resistance penalty, enemy level), Build match check, and a Check for GearPath update button."
 }

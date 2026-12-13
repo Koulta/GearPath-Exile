@@ -28,7 +28,14 @@ SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
 DEFAULTS = {"hotkey": "Ctrl+C", "build": "", "pob": "", "only_poe": True, "card_seconds": 10,
             "use_installed_pob": False, "auto_update": True, "auto_reload": True,
             "focus": "Balanced", "chase": ["None", "None", "None"],
-            "auto_app_update": True}
+            "auto_app_update": True, "progress": "Use my build's settings",
+            "sheet": {"Life": "", "EnergyShield": "", "FireResist": "", "DPS": ""},
+            "follow_pob": False}
+MEMORY_PATH = os.path.join(SETTINGS_DIR, "memory.json")
+POB2_BUILDS = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds")
+PROGRESS = ["Use my build's settings", "Act 1", "Act 2", "Act 3", "Act 4", "Interludes", "Endgame"]
+SHEET = [("Life", "Life"), ("EnergyShield", "ES"), ("FireResist", "Fire res"), ("DPS", "Skill DPS")]
+MATCH_OK = 95
 UPDATE_EVERY_HOURS = 6
 HOTKEY_PRESETS = ["Ctrl+C", "Alt+D", "Ctrl+D", "Ctrl+Shift+C", "F2", "F3", "F4"]
 
@@ -37,6 +44,30 @@ TIER_COLORS = {"Junk": "#8a847a", "Common": "#e6e0d4", "Uncommon": "#4fd36a", "R
 BG, PANEL, TEXT, MUTED, GOOD, BAD = "#0d0907", "#160f0b", "#d8cfc0", "#8f8374", "#5fd17a", "#ff6a5a"
 
 user32 = ctypes.windll.user32 if os.name == "nt" else None
+
+
+def load_memory():
+    try:
+        with open(MEMORY_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"items": {}, "skills": []}
+
+
+def save_memory(m):
+    os.makedirs(SETTINGS_DIR, exist_ok=True)
+    with open(MEMORY_PATH, "w", encoding="utf-8") as f:
+        json.dump(m, f, indent=2)
+
+
+def latest_pob_build():
+    """The build most recently saved in Path of Building 2."""
+    try:
+        files = [os.path.join(POB2_BUILDS, f) for f in os.listdir(POB2_BUILDS) if f.lower().endswith(".xml")]
+    except OSError:
+        return None
+    files = [f for f in files if not f.lower().endswith("(gearpath).xml")]
+    return max(files, key=os.path.getmtime) if files else None
 
 
 def load_settings():
@@ -177,6 +208,7 @@ class Engine:
         first = self._read()
         if not first.get("ready"):
             raise RuntimeError(first.get("error") or self.proc.stderr.read()[-800:])
+        self.baseline = first.get("baseline") or {}
 
     def _read(self):
         while True:
@@ -185,6 +217,25 @@ class Engine:
                 raise RuntimeError("Path of Building stopped: " + self.proc.stderr.read()[-800:])
             if line.startswith("{"):
                 return json.loads(line)
+
+    def request(self, payload):
+        with self.lock:
+            self.proc.stdin.write(json.dumps(payload) + "\n")
+            self.proc.stdin.flush()
+            r = self._read()
+        if r.get("baseline"):
+            self.baseline = r["baseline"]
+        return r
+
+    def configure(self, progress):
+        """Apply campaign progress (quest rewards, resistance penalty, enemy level)."""
+        with self.lock:
+            self.proc.stdin.write(json.dumps({"progress": progress}) + "\n")
+            self.proc.stdin.flush()
+            r = self._read()
+        if r.get("baseline"):
+            self.baseline = r["baseline"]
+        return self.baseline
 
     def check(self, item_text):
         with self.lock:
@@ -277,37 +328,76 @@ class App:
             ttk.Combobox(chase_row, textvariable=v, values=list(gpx.CHASE), state="readonly", width=22).pack(side="left", padx=(0, 6))
             self.chase_vars.append(v)
 
+        tk.Label(frm, text="Your progress", bg=BG, fg=TEXT).grid(row=7, column=0, sticky="w", pady=(6, 0))
+        self.progress_var = tk.StringVar(value=self.s.get("progress") if self.s.get("progress") in PROGRESS else PROGRESS[0])
+        ttk.Combobox(frm, textvariable=self.progress_var, values=PROGRESS, state="readonly", width=22).grid(row=7, column=1, sticky="w", pady=(6, 0))
+        tk.Label(frm, text="Sets quest rewards, resistance penalty, enemy level", bg=BG, fg=MUTED).grid(row=7, column=2, sticky="w", padx=8, pady=(6, 0))
+        tk.Label(frm, text="Character sheet", bg=BG, fg=TEXT).grid(row=8, column=0, sticky="w")
+        sheet_row = tk.Frame(frm, bg=BG)
+        sheet_row.grid(row=8, column=1, columnspan=2, sticky="w", pady=4)
+        self.sheet_vars = {}
+        for key, label in SHEET:
+            tk.Label(sheet_row, text=label, bg=BG, fg=MUTED).pack(side="left", padx=(0, 4))
+            v = tk.StringVar(value=str((self.s.get("sheet") or {}).get(key, "")))
+            tk.Entry(sheet_row, textvariable=v, width=7, bg=PANEL, fg=TEXT, insertbackground=TEXT).pack(side="left", padx=(0, 10))
+            self.sheet_vars[key] = v
+
+        # ---- Path of Building 2 link
+        self.follow_var = tk.BooleanVar(value=self.s.get("follow_pob", False))
+        ttk.Checkbutton(frm, text="Follow my latest Path of Building 2 save (import, save, and GearPath switches to it)",
+                        variable=self.follow_var).grid(row=9, column=0, columnspan=3, sticky="w", pady=(8, 2))
+        pob_box = tk.Frame(frm, bg=BG)
+        pob_box.grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 6))
+        pob_row = tk.Frame(pob_box, bg=BG)
+        pob_row.pack(anchor="w")
+        ttk.Button(pob_row, text="Remember my gear & skills", command=self.remember_build).pack(side="left")
+        ttk.Button(pob_row, text="Forget", command=self.forget_memory).pack(side="left", padx=6)
+        ttk.Button(pob_row, text="Send build to Path of Building", command=self.send_to_pob).pack(side="left")
+        self.memory_label = tk.Label(pob_box, text="", bg=BG, fg=MUTED, justify="left", wraplength=640)
+        self.memory_label.pack(anchor="w", pady=(4, 0))
+
         self.only_poe_var = tk.BooleanVar(value=self.s["only_poe"])
-        ttk.Checkbutton(frm, text="Only when Path of Exile 2 is the active window", variable=self.only_poe_var).grid(row=7, column=0, columnspan=3, sticky="w", pady=(10, 4))
+        ttk.Checkbutton(frm, text="Only when Path of Exile 2 is the active window", variable=self.only_poe_var).grid(row=11, column=0, columnspan=3, sticky="w", pady=(10, 4))
 
         self.installed_var = tk.BooleanVar(value=self.s["use_installed_pob"])
         ttk.Checkbutton(frm, text="Calculate with my installed Path of Building (off = bundled copy with PoE 2 1.0 items)",
-                        variable=self.installed_var).grid(row=8, column=0, columnspan=3, sticky="w", pady=(0, 4))
+                        variable=self.installed_var).grid(row=12, column=0, columnspan=3, sticky="w", pady=(0, 4))
 
         self.auto_update_var = tk.BooleanVar(value=self.s["auto_update"])
         ttk.Checkbutton(frm, text=f"Keep game data up to date automatically (checks on start and every {UPDATE_EVERY_HOURS} hours)",
-                        variable=self.auto_update_var).grid(row=9, column=0, columnspan=3, sticky="w", pady=(0, 4))
+                        variable=self.auto_update_var).grid(row=13, column=0, columnspan=3, sticky="w", pady=(0, 4))
         self.auto_reload_var = tk.BooleanVar(value=self.s["auto_reload"])
         ttk.Checkbutton(frm, text="Reload my build when the file changes (e.g. after you save in Path of Building)",
-                        variable=self.auto_reload_var).grid(row=10, column=0, columnspan=3, sticky="w", pady=(0, 4))
+                        variable=self.auto_reload_var).grid(row=14, column=0, columnspan=3, sticky="w", pady=(0, 4))
 
         self.auto_app_var = tk.BooleanVar(value=self.s["auto_app_update"])
         ttk.Checkbutton(frm, text="Update GearPath Exile automatically (new versions install and the app restarts itself)",
-                        variable=self.auto_app_var).grid(row=11, column=0, columnspan=3, sticky="w", pady=(0, 4))
+                        variable=self.auto_app_var).grid(row=15, column=0, columnspan=3, sticky="w", pady=(0, 4))
 
-        ttk.Button(frm, text="Save and apply", command=self.apply).grid(row=12, column=0, sticky="w", pady=(12, 0))
-        ttk.Button(frm, text="Test with sample item", command=self.test_sample).grid(row=12, column=1, sticky="w", pady=(12, 0))
-        ttk.Button(frm, text="Check for data update", command=lambda: self.data_check(manual=True)).grid(row=12, column=2, sticky="w", pady=(12, 0))
+        ttk.Button(frm, text="Save and apply", command=self.apply).grid(row=16, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(frm, text="Test with sample item", command=self.test_sample).grid(row=16, column=1, sticky="w", pady=(12, 0))
+        btns = tk.Frame(frm, bg=BG)
+        btns.grid(row=16, column=2, sticky="w", pady=(12, 0))
+        ttk.Button(btns, text="Check for data update", command=lambda: self.data_check(manual=True)).pack(side="left")
+        ttk.Button(btns, text="Check for GearPath update", command=lambda: self.app_check(manual=True)).pack(side="left", padx=(6, 0))
         self.status = tk.Label(frm, text="", bg=BG, fg=MUTED, justify="left", wraplength=520)
-        self.status.grid(row=13, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.status.grid(row=17, column=0, columnspan=3, sticky="w", pady=(12, 0))
         self.app_label = tk.Label(frm, text=f"App: version {self.version['version']}", bg=BG, fg=MUTED, justify="left", wraplength=520)
-        self.app_label.grid(row=15, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        self.app_label.grid(row=19, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        self.match_label = tk.Label(frm, text="Build match: enter your character sheet numbers to check", bg=BG, fg=MUTED, justify="left", wraplength=560)
+        self.match_label.grid(row=20, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self.data_label = tk.Label(frm, text=self.data_summary(), bg=BG, fg=MUTED, justify="left", wraplength=520)
-        self.data_label.grid(row=14, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        tk.Label(frm, text="Not affiliated with or endorsed by Grinding Gear Games.", bg=BG, fg="#5a5046").grid(row=16, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        self.data_label.grid(row=18, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        tk.Label(frm, text="Not affiliated with or endorsed by Grinding Gear Games.", bg=BG, fg="#5a5046").grid(row=21, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
     def pick_build(self):
-        p = filedialog.askopenfilename(title="Choose your build", filetypes=[("Build code or XML", "*.txt *.xml"), ("All files", "*.*")])
+        # Start in Path of Building 2's own Builds folder, so a build saved there
+        # is one click away (and then reloads automatically on every save).
+        start = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds")
+        if not os.path.isdir(start):
+            start = os.path.join(HERE, "builds")
+        p = filedialog.askopenfilename(title="Choose your build", initialdir=start,
+                                       filetypes=[("Build code or XML", "*.txt *.xml"), ("All files", "*.*")])
         if p:
             self.build_var.set(p)
 
@@ -326,7 +416,9 @@ class App:
                       use_installed_pob=self.installed_var.get(),
                       auto_update=self.auto_update_var.get(), auto_reload=self.auto_reload_var.get(),
                       focus=self.focus_var.get(), chase=[v.get() for v in self.chase_vars],
-                      auto_app_update=self.auto_app_var.get())
+                      auto_app_update=self.auto_app_var.get(), progress=self.progress_var.get(),
+                      sheet={k: v.get().strip() for k, v in self.sheet_vars.items()},
+                      follow_pob=self.follow_var.get())
         if save:
             save_settings(self.s)
         # Hotkey
@@ -342,6 +434,8 @@ class App:
                 self.hk = None
                 return
         # Engine (restart only when the build changes)
+        if self.s.get("follow_pob") and latest_pob_build():
+            self.s["build"] = latest_pob_build()
         if not self.s["build"]:
             self.set_status("Choose your build file to start.", MUTED)
             return
@@ -352,6 +446,11 @@ class App:
         if not pob:
             self.set_status("Couldn't find Path of Building 2. Install or update it first.", BAD)
             return
+        if self.s.get("follow_pob"):
+            latest = latest_pob_build()
+            if latest:
+                self.s["build"] = latest
+                self.build_var.set(latest)
         try:
             xml = gpx.load_build_xml(self.s["build"])
         except Exception as e:  # noqa: BLE001
@@ -367,12 +466,121 @@ class App:
         def boot():
             try:
                 eng = Engine(pob, xml)
+                payload = {"memory": self.memory_payload()}
+                act = self.progress_act()
+                if act:
+                    payload["progress"] = {"act": act}
+                r = eng.request(payload)
+                self.filled = r.get("filled") or []
                 self.q.put(("engine", eng))
             except Exception as e:  # noqa: BLE001
                 self.q.put(("error", f"Path of Building failed to start: {e}"))
             self.engine_starting = False
 
         threading.Thread(target=boot, daemon=True).start()
+
+    # ------------------------------------------------------------ Path of Building 2 link
+    def memory_payload(self):
+        """Remembered gear and skills, to fill gaps in the loaded build. An item you
+        marked "I'm wearing this" after the build was last saved replaces that slot."""
+        m = load_memory()
+        build_time = self.file_mtime(self.s.get("build") or "") or 0
+        items = {}
+        for slot, e in (m.get("items") or {}).items():
+            if isinstance(e, str):
+                e = {"raw": e}
+            items[slot] = {"raw": e.get("raw"), "force": bool(e.get("worn")) and e.get("at", 0) > build_time}
+        return {"items": items, "skills": m.get("skills") or []}
+
+    def update_memory_label(self):
+        m = load_memory()
+        n_items, n_skills = len(m.get("items") or {}), len(m.get("skills") or [])
+        txt = f"Remembered: {n_items} items, {n_skills} skill setups." if (n_items or n_skills) else \
+            "Nothing remembered yet. Click 'Remember my gear & skills' once your build is right."
+        filled = getattr(self, "filled", [])
+        if filled:
+            txt += "  Filled in this build: " + ", ".join(filled)
+        self.memory_label.config(text=txt)
+
+    def remember_build(self):
+        if not self.engine:
+            self.set_status("Load your build first.", BAD)
+            return
+        r = self.engine.request({"snapshot": True})
+        mem = r.get("memory") or {}
+        save_memory({"items": {k: {"raw": v, "at": time.time()} for k, v in (mem.get("items") or {}).items()},
+                     "skills": mem.get("skills") or []})
+        self.filled = []
+        self.update_memory_label()
+        self.set_status("Remembered your gear and skill setups. They fill any gaps in builds you import later.", GOOD)
+
+    def forget_memory(self):
+        save_memory({"items": {}, "skills": []})
+        self.filled = []
+        self.update_memory_label()
+        self.set_status("Forgot remembered gear and skills.", MUTED)
+
+    def send_to_pob(self):
+        if not self.engine:
+            self.set_status("Load your build first.", BAD)
+            return
+        os.makedirs(POB2_BUILDS, exist_ok=True)
+        name = os.path.splitext(os.path.basename(self.s.get("build") or "Build"))[0].replace(" (GearPath)", "")
+        path = os.path.join(POB2_BUILDS, f"{name} (GearPath).xml")
+        r = self.engine.request({"saveTo": path})
+        if r.get("ok"):
+            self.set_status(f"Saved to Path of Building as '{name} (GearPath)'. Open it from Path of Building's build list.", GOOD)
+        else:
+            self.set_status(f"Couldn't save to Path of Building: {r.get('error')}", BAD)
+
+    def wear_item(self, slot, raw):
+        """'I'm wearing this': remember the item for its slot and use it right away."""
+        m = load_memory()
+        m.setdefault("items", {})[slot] = {"raw": raw, "at": time.time(), "worn": True}
+        save_memory(m)
+        if self.engine:
+            self.engine.request({"memory": {"items": {slot: {"raw": raw, "force": True}}}})
+            self.update_match()
+        self.close_card()
+        self.set_status(f"Got it: you're wearing that in {slot}. Cards now compare against it.", GOOD)
+        self.update_memory_label()
+
+    def progress_act(self):
+        p = self.s.get("progress")
+        return PROGRESS.index(p) if p in PROGRESS and p != PROGRESS[0] else None
+
+    def build_match(self):
+        """Compare the build with the numbers typed from the in-game character sheet."""
+        if not self.engine:
+            return None, []
+        base, parts, scores = self.engine.baseline or {}, [], []
+        for key, label in SHEET:
+            raw = str((self.s.get("sheet") or {}).get(key, "")).replace("%", "").replace(",", "").strip()
+            if not raw:
+                continue
+            try:
+                game = float(raw)
+            except ValueError:
+                continue
+            mine = float(base.get(key) or 0)
+            if key.endswith("Resist"):
+                acc = 1 - min(1, abs(mine - game) / 75)
+            else:
+                acc = 1 - min(1, abs(mine - game) / max(abs(game), 1))
+            scores.append(acc)
+            parts.append(f"{label} {mine:.0f}/{game:.0f}")
+        if not scores:
+            return None, []
+        return round(100 * sum(scores) / len(scores)), parts
+
+    def update_match(self):
+        pct, parts = self.build_match()
+        if pct is None:
+            self.match_label.config(text="Build match: type Life, ES, Fire res and skill DPS from your character sheet to check", fg=MUTED)
+            return
+        col = GOOD if pct >= MATCH_OK else "#e0b050" if pct >= 85 else BAD
+        hint = "" if pct >= MATCH_OK else "  (update your build or progress)"
+        self.match_label.config(text=f"Build match: {pct}%  ·  " + "  ·  ".join(parts) + "  (yours/game)" + hint, fg=col)
 
     def ready_text(self):
         hk = self.s["hotkey"]
@@ -389,6 +597,8 @@ class App:
                 elif msg[0] == "engine":
                     self.engine = msg[1]
                     self.set_status(self.ready_text(), GOOD)
+                    self.update_match()
+                    self.update_memory_label()
                 elif msg[0] == "error":
                     self.set_status(msg[1], BAD)
                 elif msg[0] == "status":
@@ -439,6 +649,7 @@ class App:
         if not r.get("ok"):
             self.show_message(r.get("error", "Couldn't check that item."))
             return
+        self.last_item_text = text
         self.show_card(r)
 
     # ------------------------------------------------------------ automation
@@ -454,7 +665,10 @@ class App:
         try:
             if self.s.get("auto_reload") and self.s.get("build") and not self.engine_starting and not self.updating:
                 m = self.file_mtime(self.s["build"])
-                if m and self.build_mtime and m != self.build_mtime:
+                latest = latest_pob_build() if self.s.get("follow_pob") else None
+                if latest and os.path.normcase(latest) != os.path.normcase(self.s["build"]):
+                    self.start_engine(note=f"Following Path of Building: loading {os.path.basename(latest)}…")
+                elif m and self.build_mtime and m != self.build_mtime:
                     self.start_engine(note="Your build file changed, reloading it…")
         finally:
             self.root.after(2000, self.watch_build)
@@ -516,13 +730,17 @@ class App:
         finally:
             self.root.after(30 * 60 * 1000, self.auto_app_check)
 
-    def app_check(self):
+    def app_check(self, manual=False):
         if self.app_updating:
+            if manual:
+                self.q.put(("app", "App: already checking…"))
             return
         if not self.version.get("repo"):
             self.q.put(("app", f"App: version {self.version['version']} (update channel not set up yet)"))
             return
         self.app_updating = True
+        if manual:
+            self.q.put(("app", "App: checking GitHub for a new version…"))
 
         def work():
             try:
@@ -559,6 +777,7 @@ class App:
         if not self.engine:
             self.set_status("Choose your build and press Save and apply first.", BAD)
             return
+        self.last_item_text = None
         with open(os.path.join(HERE, "samples", "item_great_sword.txt"), encoding="utf-8") as f:
             r = self.engine.check(f.read())
         if r.get("ok"):
@@ -665,6 +884,14 @@ class App:
             tk.Label(inner, text="  ".join(res_changes), bg=PANEL, fg=TEXT, font=("Segoe UI", 9)).pack(pady=(6, 0))
         if sc["drop"]:
             tk.Label(inner, text="Drops " + ", ".join(sc["drop"]) + " below cap", bg=PANEL, fg=BAD, font=("Segoe UI", 9, "bold")).pack(pady=(4, 0))
+        pct, _ = self.build_match()
+        if pct is not None and pct < MATCH_OK:
+            tk.Label(inner, text=f"Build match {pct}%: these numbers may be off (see Settings)", bg=PANEL, fg="#e0b050", font=("Segoe UI", 8, "bold")).pack(pady=(6, 0))
+        raw = getattr(self, "last_item_text", None)
+        if raw:
+            wear = tk.Label(inner, text="I'm wearing this", bg="#2a1d14", fg="#f0d9a8", font=("Segoe UI", 8, "bold"), padx=8, pady=3, cursor="hand2")
+            wear.pack(pady=(8, 0))
+            wear.bind("<Button-1>", lambda e, slot=res["slot"], t=raw: (self.wear_item(slot, t), "break")[1])
         tk.Label(inner, text=f"Focus: {self.s.get('focus', 'Balanced')}  ·  Click or Esc to close", bg=PANEL, fg="#5a5046", font=("Segoe UI", 8)).pack(pady=(8, 0))
         self.place_card(c)
 
