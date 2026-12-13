@@ -21,6 +21,7 @@ sys.path.insert(0, HERE)
 import gpx  # noqa: E402  (shared scoring and helpers)
 import update_data  # noqa: E402
 import app_update  # noqa: E402
+import gamelog  # noqa: E402
 
 APP = "GearPath Exile"
 SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", HERE), APP)
@@ -28,12 +29,13 @@ SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
 DEFAULTS = {"hotkey": "Ctrl+C", "build": "", "pob": "", "only_poe": True, "card_seconds": 10,
             "use_installed_pob": False, "auto_update": True, "auto_reload": True,
             "focus": "Balanced", "chase": ["None", "None", "None"],
-            "auto_app_update": True, "progress": "Use my build's settings",
+            "auto_app_update": True, "progress": "Auto (from the game)",
             "sheet": {"Life": "", "EnergyShield": "", "FireResist": "", "DPS": ""},
-            "follow_pob": False}
+            "follow_pob": False, "start_with_windows": False, "client_txt": ""}
 MEMORY_PATH = os.path.join(SETTINGS_DIR, "memory.json")
 POB2_BUILDS = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds")
-PROGRESS = ["Use my build's settings", "Act 1", "Act 2", "Act 3", "Act 4", "Interludes", "Endgame"]
+AUTO_PROGRESS = "Auto (from the game)"
+PROGRESS = ["Use my build's settings", "Act 1", "Act 2", "Act 3", "Act 4", "Interludes", "Endgame", AUTO_PROGRESS]
 SHEET = [("Life", "Life"), ("EnergyShield", "ES"), ("FireResist", "Fire res"), ("DPS", "Skill DPS")]
 MATCH_OK = 95
 UPDATE_EVERY_HOURS = 6
@@ -68,6 +70,25 @@ def latest_pob_build():
         return None
     files = [f for f in files if not f.lower().endswith("(gearpath).xml")]
     return max(files, key=os.path.getmtime) if files else None
+
+
+STARTUP_FILE = os.path.join(os.environ.get("APPDATA", HERE), "Microsoft", "Windows", "Start Menu",
+                            "Programs", "Startup", "GearPath Exile.cmd")
+
+
+def set_start_with_windows(on):
+    """Add or remove a small launcher in your Windows Startup folder (starts minimized)."""
+    if os.name != "nt":
+        return
+    try:
+        if on:
+            exe = sys.executable.replace("python.exe", "pythonw.exe")
+            with open(STARTUP_FILE, "w", encoding="utf-8") as f:
+                f.write(f'@echo off\r\ncd /d "{HERE}"\r\nstart "" "{exe}" "{os.path.join(HERE, "overlay.pyw")}" --minimized\r\n')
+        elif os.path.exists(STARTUP_FILE):
+            os.remove(STARTUP_FILE)
+    except OSError:
+        pass
 
 
 def load_settings():
@@ -274,7 +295,22 @@ class App:
         root.configure(bg=BG)
         root.resizable(False, False)
         self.build_settings_ui()
-        self.apply(save=False)
+        try:
+            app_update.tidy_channel()
+        except Exception:  # noqa: BLE001
+            pass
+        self.applied_progress = None
+        self.game = None
+        self.levelup_note = ""
+        cl = gamelog.find_client_txt(self.s.get("client_txt"))
+        if cl:
+            self.game = gamelog.GameLog(cl)
+            self.game.poll()
+        self.apply(save=False, force_restart=True)
+        self.wire_auto_apply()
+        root.after(2000, self.watch_game)
+        if "--minimized" in sys.argv:
+            root.after(200, root.iconify)
         root.after(100, self.tick)
         root.after(2000, self.watch_build)
         root.after(3000, self.auto_data_check)
@@ -332,9 +368,13 @@ class App:
         self.progress_var = tk.StringVar(value=self.s.get("progress") if self.s.get("progress") in PROGRESS else PROGRESS[0])
         ttk.Combobox(frm, textvariable=self.progress_var, values=PROGRESS, state="readonly", width=22).grid(row=7, column=1, sticky="w", pady=(6, 0))
         tk.Label(frm, text="Sets quest rewards, resistance penalty, enemy level", bg=BG, fg=MUTED).grid(row=7, column=2, sticky="w", padx=8, pady=(6, 0))
-        tk.Label(frm, text="Character sheet", bg=BG, fg=TEXT).grid(row=8, column=0, sticky="w")
-        sheet_row = tk.Frame(frm, bg=BG)
-        sheet_row.grid(row=8, column=1, columnspan=2, sticky="w", pady=4)
+        tk.Label(frm, text="Character sheet", bg=BG, fg=TEXT).grid(row=8, column=0, sticky="nw", pady=(6, 0))
+        sheet_box = tk.Frame(frm, bg=BG)
+        sheet_box.grid(row=8, column=1, columnspan=2, sticky="w", pady=4)
+        sheet_row = tk.Frame(sheet_box, bg=BG)
+        sheet_row.pack(anchor="w")
+        self.game_label = tk.Label(sheet_box, text="", bg=BG, fg=MUTED, justify="left", wraplength=560)
+        self.game_label.pack(anchor="w", pady=(4, 0))
         self.sheet_vars = {}
         for key, label in SHEET:
             tk.Label(sheet_row, text=label, bg=BG, fg=MUTED).pack(side="left", padx=(0, 4))
@@ -370,25 +410,28 @@ class App:
         ttk.Checkbutton(frm, text="Reload my build when the file changes (e.g. after you save in Path of Building)",
                         variable=self.auto_reload_var).grid(row=14, column=0, columnspan=3, sticky="w", pady=(0, 4))
 
+        self.startup_var = tk.BooleanVar(value=self.s.get("start_with_windows", False))
         self.auto_app_var = tk.BooleanVar(value=self.s["auto_app_update"])
         ttk.Checkbutton(frm, text="Update GearPath Exile automatically (new versions install and the app restarts itself)",
                         variable=self.auto_app_var).grid(row=15, column=0, columnspan=3, sticky="w", pady=(0, 4))
+        ttk.Checkbutton(frm, text="Start with Windows (minimized, ready when you play)",
+                        variable=self.startup_var).grid(row=16, column=0, columnspan=3, sticky="w", pady=(0, 4))
 
-        ttk.Button(frm, text="Save and apply", command=self.apply).grid(row=16, column=0, sticky="w", pady=(12, 0))
-        ttk.Button(frm, text="Test with sample item", command=self.test_sample).grid(row=16, column=1, sticky="w", pady=(12, 0))
+        ttk.Button(frm, text="Save and apply", command=self.apply).grid(row=17, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(frm, text="Test with sample item", command=self.test_sample).grid(row=17, column=1, sticky="w", pady=(12, 0))
         btns = tk.Frame(frm, bg=BG)
-        btns.grid(row=16, column=2, sticky="w", pady=(12, 0))
+        btns.grid(row=17, column=2, sticky="w", pady=(12, 0))
         ttk.Button(btns, text="Check for data update", command=lambda: self.data_check(manual=True)).pack(side="left")
         ttk.Button(btns, text="Check for GearPath update", command=lambda: self.app_check(manual=True)).pack(side="left", padx=(6, 0))
         self.status = tk.Label(frm, text="", bg=BG, fg=MUTED, justify="left", wraplength=520)
-        self.status.grid(row=17, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        self.status.grid(row=18, column=0, columnspan=3, sticky="w", pady=(12, 0))
         self.app_label = tk.Label(frm, text=f"App: version {self.version['version']}", bg=BG, fg=MUTED, justify="left", wraplength=520)
-        self.app_label.grid(row=19, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        self.app_label.grid(row=20, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self.match_label = tk.Label(frm, text="Build match: enter your character sheet numbers to check", bg=BG, fg=MUTED, justify="left", wraplength=560)
-        self.match_label.grid(row=20, column=0, columnspan=3, sticky="w", pady=(2, 0))
+        self.match_label.grid(row=21, column=0, columnspan=3, sticky="w", pady=(2, 0))
         self.data_label = tk.Label(frm, text=self.data_summary(), bg=BG, fg=MUTED, justify="left", wraplength=520)
-        self.data_label.grid(row=18, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        tk.Label(frm, text="Not affiliated with or endorsed by Grinding Gear Games.", bg=BG, fg="#5a5046").grid(row=21, column=0, columnspan=3, sticky="w", pady=(10, 0))
+        self.data_label.grid(row=19, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        tk.Label(frm, text="Not affiliated with or endorsed by Grinding Gear Games.", bg=BG, fg="#5a5046").grid(row=22, column=0, columnspan=3, sticky="w", pady=(10, 0))
 
     def pick_build(self):
         # Start in Path of Building 2's own Builds folder, so a build saved there
@@ -404,7 +447,7 @@ class App:
     def set_status(self, text, color=MUTED):
         self.status.config(text=text, fg=color)
 
-    def apply(self, save=True):
+    def apply(self, save=True, force_restart=False):
         hotkey = self.hotkey_var.get().strip() or "Ctrl+C"
         if not is_passive(hotkey):
             try:
@@ -412,34 +455,69 @@ class App:
             except ValueError as e:
                 self.set_status(f"Hotkey not recognised: {e}", BAD)
                 return
+        before = {k: self.s.get(k) for k in ("hotkey", "build", "use_installed_pob", "follow_pob", "progress")}
         self.s.update(hotkey=hotkey, build=self.build_var.get().strip(), only_poe=self.only_poe_var.get(),
                       use_installed_pob=self.installed_var.get(),
                       auto_update=self.auto_update_var.get(), auto_reload=self.auto_reload_var.get(),
                       focus=self.focus_var.get(), chase=[v.get() for v in self.chase_vars],
                       auto_app_update=self.auto_app_var.get(), progress=self.progress_var.get(),
                       sheet={k: v.get().strip() for k, v in self.sheet_vars.items()},
-                      follow_pob=self.follow_var.get())
+                      follow_pob=self.follow_var.get(), start_with_windows=self.startup_var.get())
         if save:
             save_settings(self.s)
-        # Hotkey
-        if self.hk:
-            self.hk.stop()
-            self.hk = None
-        if not is_passive(hotkey) and user32:
-            self.hk = HotkeyThread(hotkey, self.q)
-            self.hk.start()
-            self.hk.ready.wait(2)
-            if self.hk.error:
-                self.set_status(f"Couldn't use {hotkey}: {self.hk.error}. Pick another.", BAD)
+        set_start_with_windows(self.s["start_with_windows"])
+        # Hotkey (only re-registered when it changed)
+        if force_restart or before["hotkey"] != hotkey or (self.hk is None and not is_passive(hotkey)):
+            if self.hk:
+                self.hk.stop()
                 self.hk = None
-                return
-        # Engine (restart only when the build changes)
+            if not is_passive(hotkey) and user32:
+                self.hk = HotkeyThread(hotkey, self.q)
+                self.hk.start()
+                self.hk.ready.wait(2)
+                if self.hk.error:
+                    self.set_status(f"Couldn't use {hotkey}: {self.hk.error}. Pick another.", BAD)
+                    self.hk = None
+                    return
         if self.s.get("follow_pob") and latest_pob_build():
             self.s["build"] = latest_pob_build()
+            self.build_var.set(self.s["build"])
         if not self.s["build"]:
             self.set_status("Choose your build file to start.", MUTED)
             return
-        self.start_engine()
+        # The calculator only restarts when the build itself changes.
+        needs_restart = force_restart or not self.engine or any(
+            before[k] != self.s.get(k) for k in ("build", "use_installed_pob", "follow_pob"))
+        if needs_restart:
+            if not self.engine_starting:
+                self.start_engine()
+        else:
+            if before["progress"] != self.s.get("progress"):
+                self.push_progress(force=True)
+            self.update_match()
+            self.set_status(self.ready_text(), GOOD)
+
+    def wire_auto_apply(self):
+        """Dropdowns and checkboxes apply on change; typed boxes when you leave them."""
+        for v in [self.focus_var, self.progress_var, self.only_poe_var, self.installed_var, self.auto_update_var,
+                  self.auto_reload_var, self.auto_app_var, self.follow_var, self.startup_var] + self.chase_vars:
+            v.trace_add("write", self.schedule_apply)
+        self.hotkey_var.trace_add("write", lambda *_: self.schedule_apply() if self.hotkey_var.get() in HOTKEY_PRESETS else None)
+        for w in self.root.winfo_children():
+            self._bind_entries(w)
+
+    def _bind_entries(self, w):
+        if isinstance(w, (tk.Entry, ttk.Combobox)):
+            w.bind("<FocusOut>", self.schedule_apply, add="+")
+            w.bind("<Return>", self.schedule_apply, add="+")
+        for c in w.winfo_children():
+            self._bind_entries(c)
+
+    def schedule_apply(self, *_):
+        """Settings apply themselves a moment after you change them."""
+        if getattr(self, "_apply_job", None):
+            self.root.after_cancel(self._apply_job)
+        self._apply_job = self.root.after(600, lambda: self.apply())
 
     def start_engine(self, note=None):
         pob = gpx.find_pob(self.s.get("pob"), self.s.get("use_installed_pob"))
@@ -467,11 +545,13 @@ class App:
             try:
                 eng = Engine(pob, xml)
                 payload = {"memory": self.memory_payload()}
-                act = self.progress_act()
-                if act:
-                    payload["progress"] = {"act": act}
+                prog = self.current_progress_for_boot(eng)
+                if prog:
+                    payload["progress"] = prog
                 r = eng.request(payload)
+                self.applied_progress = prog
                 self.filled = r.get("filled") or []
+                self.auto_remember(eng)
                 self.q.put(("engine", eng))
             except Exception as e:  # noqa: BLE001
                 self.q.put(("error", f"Path of Building failed to start: {e}"))
@@ -546,8 +626,104 @@ class App:
         self.update_memory_label()
 
     def progress_act(self):
+        prog = self.current_progress()
+        return prog.get("act") if prog else None
+
+    def current_progress(self):
+        """The progress to apply: from the game log (Auto) or the one you picked."""
         p = self.s.get("progress")
-        return PROGRESS.index(p) if p in PROGRESS and p != PROGRESS[0] else None
+        if p == AUTO_PROGRESS:
+            if not self.game:
+                return None
+            level = (self.engine.baseline or {}).get("level") if self.engine else None
+            prog = self.game.progress_for(level)
+            return {"act": prog["act"], "enemyLevel": prog["enemyLevel"]} if prog else None
+        if p in PROGRESS and p != PROGRESS[0]:
+            return {"act": PROGRESS.index(p)}
+        return None
+
+    def current_progress_for_boot(self, eng):
+        p = self.s.get("progress")
+        if p == AUTO_PROGRESS:
+            if not self.game:
+                return None
+            prog = self.game.progress_for((eng.baseline or {}).get("level"))
+            return {"act": prog["act"], "enemyLevel": prog["enemyLevel"]} if prog else None
+        if p in PROGRESS and p != PROGRESS[0]:
+            return {"act": PROGRESS.index(p)}
+        return None
+
+    def auto_remember(self, eng):
+        """Keep the gear/skill memory current: whatever the build now has (after gap
+        filling) is remembered, so the next import's gaps can be filled."""
+        try:
+            mem = eng.request({"snapshot": True}).get("memory") or {}
+            old = load_memory()
+            items = {}
+            for slot, raw in (mem.get("items") or {}).items():
+                prev = (old.get("items") or {}).get(slot)
+                if isinstance(prev, dict) and prev.get("raw") == raw:
+                    items[slot] = prev
+                else:
+                    items[slot] = {"raw": raw, "at": time.time()}
+            if items or mem.get("skills"):
+                save_memory({"items": items, "skills": mem.get("skills") or old.get("skills") or []})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def push_progress(self, force=False):
+        """Send the current progress to the calculator if it changed (no restart)."""
+        prog = self.current_progress()
+        if not self.engine or not prog or (prog == self.applied_progress and not force):
+            return
+        self.engine.request({"progress": prog})
+        self.applied_progress = prog
+        self.update_match()
+
+    def watch_game(self):
+        """Follow the game's log: zone, monster level and level-ups."""
+        try:
+            if self.game and self.game.poll():
+                if self.s.get("progress") == AUTO_PROGRESS:
+                    self.push_progress()
+                self.check_levelup()
+            self.update_game_label()
+        finally:
+            self.root.after(2000, self.watch_game)
+
+    def check_levelup(self):
+        if not self.game or not self.engine:
+            return
+        lu = self.game.last_levelup
+        build_level = (self.engine.baseline or {}).get("level")
+        if lu and build_level and 0 < lu[2] - build_level <= 5:
+            self.levelup_note = (f"{lu[0]} is level {lu[2]} but your build is level {build_level}: "
+                                 "import your character in Path of Building and save. GearPath picks it up.")
+        else:
+            self.levelup_note = ""
+
+    def update_game_label(self):
+        if not hasattr(self, "game_label"):
+            return
+        if not self.game:
+            self.game_label.config(text="Game log: not found (progress can't be automatic; pick your act instead).", fg=MUTED)
+            return
+        prog = self.current_progress() if self.s.get("progress") == AUTO_PROGRESS else None
+        names = {1: "Act 1", 2: "Act 2", 3: "Act 3", 4: "Act 4", 5: "Interludes", 6: "Endgame"}
+        if prog:
+            txt = f"Game: {names.get(prog['act'], '?')}"
+            if prog.get("enemyLevel"):
+                txt += f" · monsters level {prog['enemyLevel']}"
+            if self.game.fight_area:
+                txt += f" ({self.game.fight_area})"
+        elif self.s.get("progress") == AUTO_PROGRESS:
+            txt = "Game: waiting for you to enter a zone that fits your build's level…"
+        else:
+            txt = "Game log found. Pick 'Auto (from the game)' under Your progress to use it."
+        if self.levelup_note:
+            self.game_label.config(text=txt + "\n" + self.levelup_note, fg="#e0b050")
+        else:
+            self.game_label.config(text=txt, fg=MUTED)
 
     def build_match(self):
         """Compare the build with the numbers typed from the in-game character sheet."""
@@ -599,6 +775,8 @@ class App:
                     self.set_status(self.ready_text(), GOOD)
                     self.update_match()
                     self.update_memory_label()
+                    self.check_levelup()
+                    self.update_game_label()
                 elif msg[0] == "error":
                     self.set_status(msg[1], BAD)
                 elif msg[0] == "status":

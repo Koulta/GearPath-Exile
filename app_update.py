@@ -179,6 +179,25 @@ def apply(root, log=print):
     return replaced, added
 
 
+def tidy_channel():
+    """Remove old packages from updates\\ (only the one latest.json names is needed)."""
+    up = os.path.join(HERE, "updates")
+    try:
+        with open(os.path.join(up, "latest.json"), encoding="utf-8") as f:
+            keep = f"GearPath-Exile-{json.load(f)['version']}.zip"
+    except (OSError, ValueError, KeyError):
+        return 0
+    removed = 0
+    for name in os.listdir(up):
+        if name.startswith("GearPath-Exile-") and name not in (keep, keep + ".sha256"):
+            try:
+                os.remove(os.path.join(up, name))
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def rollback(log=print):
     """Put back the files from the last update's backup."""
     if not os.path.isdir(BACKUP):

@@ -76,9 +76,26 @@ Path of Building 2 is where you edit your build; GearPath Exile follows it.
 GearPath never changes your Path of Building install or your own build files; it
 only reads them (and writes the separate "(GearPath)" copy when you ask).
 
+## What runs by itself
+
+| Automatic | How |
+|---|---|
+| Your act and monster level | Read from the game's log, `Client.txt` (only zone and level-up lines; chat is ignored). Entering a zone updates it instantly, no restart. Zones far from your build's level (another character, a high map) are ignored |
+| Level-up reminder | When the log shows your character passed your build's level: "import in Path of Building and save" |
+| Following Path of Building 2 | Your latest save is loaded within ~2 seconds |
+| Gear and skill memory | Refreshed every time a build loads, so the next import's gaps are filled |
+| Settings | Dropdowns and checkboxes apply as you change them; typed boxes when you leave them. Only build changes restart the calculator |
+| Game data and app updates | On start and every 6 hours (buttons to check now) |
+| Start with Windows | Optional; starts minimized |
+
+Still manual, by GGG's rules: the character-sheet numbers (GearPath never reads
+your screen) and anything inside the game (GearPath never sends input except one
+Ctrl+C per hotkey press, and none at all with the default Ctrl+C mode).
+
 ## Your progress and build match
 
-- **Your progress** (Act 1–4, Interludes, Endgame): applies the quest rewards from
+- **Your progress** — **Auto (from the game)** by default, or pick Act 1–4,
+  Interludes, Endgame: applies the quest rewards from
   earlier acts (+Life, +Spirit, +resistances), the act's elemental resistance
   penalty, and normal monsters near your level. Pick "Use my build's settings" to
   keep what's saved in the build.
