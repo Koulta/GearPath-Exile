@@ -28,6 +28,8 @@ SKIP_EXT = (".png", ".jpg", ".dds", ".zst", ".webp", ".dll", ".exe", ".so", ".dy
 
 def local_path(repo_path):
     """Map a repo file to where it lives in pob\\, or None if we don't ship it."""
+    if repo_path == "LICENSE.md":   # Path of Building's licence notices travel with its data
+        return os.path.join(POB, "LICENSE-PathOfBuilding.md")
     if repo_path.lower().endswith(SKIP_EXT):
         return None
     if repo_path.startswith("src/"):
@@ -114,7 +116,7 @@ def plan(tree):
     for root, _, files in os.walk(POB):
         for name in files:
             p = os.path.join(root, name)
-            if name.lower().endswith(SKIP_EXT) or name in ("POB_VERSION.txt", "POB_STATE.json", "LICENSE-PathOfBuilding.md"):
+            if name.lower().endswith(SKIP_EXT) or name in ("POB_VERSION.txt", "POB_STATE.json"):
                 continue
             if os.path.normcase(os.path.abspath(p)) not in wanted:
                 remove.append(p)

@@ -1,4 +1,4 @@
 {
-  "version": "0.3.0",
-  "notes": "First public version: upgrade cards, focus settings, auto data and app updates."
+  "version": "0.3.1",
+  "notes": "Licence: GearPath Exile is now MIT licensed, and THIRD_PARTY_NOTICES.md credits Path of Building, LuaJIT and luautf8. Fresh installs also download Path of Building's licence notices."
 }
