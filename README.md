@@ -1,6 +1,6 @@
 # GearPath Exile – Milestone 1 proof of concept (Windows)
 
-Copy an item in game, and this tells you the real change to your DPS, Life, EHP and
+Copy an item in game, and this tells you the real change to your DPS, toughness (EHP), healing per second and
 resistances, worked out by Path of Building's own calculation engine, with a verdict
 (Upgrade / Sidegrade / Skip) and an upgrade tier.
 
@@ -162,12 +162,19 @@ Double-click **`GearPath Exile.bat`**. The settings window opens:
    **Test with sample item** to see a card.
 
 In game, hover an item and press your hotkey. A card with a glowing tier border
-appears by your cursor: verdict, tier, slot, DPS/Life/EHP bars and resistance
+appears by your cursor: verdict, tier, slot, Damage/Toughness/Sustain bars and resistance
 changes. Click it or press Esc to close; it also fades after 10 seconds.
 
-Each stat row shows your number now → with the item, and the % change. **Effective HP**
-(EHP) is how much raw damage you can take before dying: life and energy shield, scaled
-up by your armour, evasion, block and resistances, as Path of Building works it out.
+The card has three rows, each showing your number now → with the item and the change:
+
+| Row | What it answers | From Path of Building |
+|---|---|---|
+| **Damage** | How fast you kill | DPS |
+| **Toughness** | How big a hit you can take | Effective HP: life and energy shield, scaled up by armour, evasion, block and resistances |
+| **Sustain** | How fast you heal | Life per second from regeneration, leech and life on hit. The % is the change as a share of your maximum life |
+
+Life and energy shield changes show as a small line under the rows (they're already part
+of Toughness), with resistance changes below that.
 
 How the two hotkey modes work:
 
@@ -178,12 +185,12 @@ How the two hotkey modes work:
 
 **Focus and Also value:** choose what the verdict cares about.
 
-| Focus | DPS weight | Survivability (EHP) weight |
-|---|---|---|
-| Balanced (default) | 1 | 1 |
-| Damage first | 1.5 | 0.5 |
-| Survival first | 0.5 | 1.5 |
-| Leveling (speed) | 1 | 0.75, plus movement speed |
+| Focus | Damage | Toughness | Sustain |
+|---|---|---|---|
+| Balanced (default) | 1 | 1 | 0.5 |
+| Damage first | 1.5 | 0.5 | 0.25 |
+| Survival first | 0.5 | 1.5 | 0.75 |
+| Leveling (speed) | 1 | 0.75 | 0.5, plus movement speed |
 
 Up to three **Also value** picks (movement speed, life, ES, armour, evasion, each
 resistance or all elemental, hit chance, attack/cast speed, crit, mana, spirit, block)

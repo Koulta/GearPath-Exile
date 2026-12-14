@@ -1,4 +1,4 @@
 {
-  "version": "0.6.1",
-  "notes": "Item cards show before -> after for DPS, Life, Effective HP and resistances. EHP renamed Effective HP."
+  "version": "0.6.2",
+  "notes": "Cleaner cards: three rows - Damage (DPS), Toughness (Effective HP) and new Sustain (life/sec from regen, leech and life on hit). Life/ES shown as a small line. Sustain counts in the verdict."
 }

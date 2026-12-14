@@ -55,6 +55,10 @@ local STATS = {
 	{ key = "CritChance",     label = "Crit Chance" },
 	{ key = "EffectiveMovementSpeedMod", label = "Movement Speed" },
 	{ key = "BlockChance",    label = "Block" },
+	{ key = "LifeRegenRecovery",  label = "Life Regen" },
+	{ key = "LifeLeechRateTotal", label = "Life Leech" },
+	{ key = "LifeOnHitRate",      label = "Life on Hit" },
+	{ key = "Sustain",            label = "Sustain" },
 }
 
 local function pick(output)
@@ -62,6 +66,8 @@ local function pick(output)
 	for _, s in ipairs(STATS) do t[s.key] = tonumber(output[s.key]) or 0 end
 	-- FullDPS is 0 unless skills are flagged for it; fall back to the main skill.
 	if t.FullDPS == 0 then t.FullDPS = t.CombinedDPS end
+	-- Sustain: life recovered per second from regeneration, leech and life gained on hit.
+	t.Sustain = t.LifeRegenRecovery + t.LifeLeechRateTotal + t.LifeOnHitRate
 	return t
 end
 

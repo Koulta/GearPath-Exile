@@ -102,12 +102,13 @@ def pct(before: float, after: float) -> float:
 
 
 # ---------------------------------------------------------------- what to chase
-# Focus presets weight DPS and EHP (effective health); "also value" picks add more.
+# Focus presets weight Damage (DPS), Toughness (EHP, effective health) and Sustain
+# (life recovered per second); "also value" picks add more.
 FOCUS = {
-    "Balanced":         {"FullDPS": 1.0, "TotalEHP": 1.0},
-    "Damage first":     {"FullDPS": 1.5, "TotalEHP": 0.5},
-    "Survival first":   {"FullDPS": 0.5, "TotalEHP": 1.5},
-    "Leveling (speed)": {"FullDPS": 1.0, "TotalEHP": 0.75, "EffectiveMovementSpeedMod": 1.0},
+    "Balanced":         {"FullDPS": 1.0, "TotalEHP": 1.0, "Sustain": 0.5},
+    "Damage first":     {"FullDPS": 1.5, "TotalEHP": 0.5, "Sustain": 0.25},
+    "Survival first":   {"FullDPS": 0.5, "TotalEHP": 1.5, "Sustain": 0.75},
+    "Leveling (speed)": {"FullDPS": 1.0, "TotalEHP": 0.75, "Sustain": 0.5, "EffectiveMovementSpeedMod": 1.0},
 }
 # Label in settings -> stat key(s) from the engine.
 CHASE = {
@@ -133,10 +134,17 @@ CHASE_WEIGHT = 0.5      # each "also value" pick
 POINT_KEYS = {"HitChance", "CritChance", "BlockChance"}   # already in %; compare points
 
 
-def delta(key, b, a):
+CORE = ("FullDPS", "TotalEHP", "Sustain")   # the three card rows
+
+
+def delta(key, b, a, life=0):
     """How much a stat changed, in comparable units.
+    Sustain: the change in life recovered per second, as % of maximum life (so a
+    first point of leech doesn't read as an infinite gain).
     Resistances: points gained toward the 75% cap (going past the cap is worth nothing).
     Movement speed and chance stats: percentage points. Everything else: % change."""
+    if key == "Sustain":
+        return (a - b) / life * 100 if life > 0 else 0.0
     if key in RES_KEYS:
         return min(a, RES_CAP) - min(b, RES_CAP)
     if key == "EffectiveMovementSpeedMod":
@@ -196,11 +204,12 @@ def score(r, prefs=None):
     labels = {s["key"]: s["label"] for s in r["labels"]}
     before = r["before"]
     w = weights_for(prefs)
-    total_w = sum(w.values()) or 1
+    # Sustain is extra on top: it doesn't dilute the DPS/EHP scale the tiers are set on.
+    total_w = sum(wt for k, wt in w.items() if k != "Sustain") or 1
     scored = []
     for res in r["results"]:
         after = res["after"]
-        d = {k: delta(k, before[k], after.get(k, 0)) for k in before}
+        d = {k: delta(k, before[k], after.get(k, 0), before.get("Life", 0)) for k in before}
         gains = sum(wt * max(d.get(k, 0), 0) for k, wt in w.items())
         losses = sum(wt * max(-d.get(k, 0), 0) for k, wt in w.items())
         # Normalise so Balanced (weights 1+1) reads like the old "best of DPS/EHP" scale.
@@ -210,7 +219,7 @@ def score(r, prefs=None):
         scored.append((net, res, d, drop, v))
     best = max(scored, key=lambda s: s[0])
     net, res, d, drop, v = best
-    chased = [k for k in w if k not in ("FullDPS", "TotalEHP")]
+    chased = [k for k in w if k not in CORE]
     ip = r.get("itemPower")
     return {"res": res, "delta": d, "drop": drop, "verdict": v, "tier": tier(net, v), "net": net,
             "labels": labels, "scored": scored, "chased": chased,
@@ -261,9 +270,9 @@ def main():
         print(f"  KEEP: {sc['keep']} (not an upgrade for this build, but a good item)")
     print("  " + "-" * 44)
     extra = [k for k in sc["chased"] if k not in RES_KEYS and k not in ("Life", "Armour", "Evasion")]
-    for key in ["FullDPS", "Life", "TotalEHP", "Armour", "Evasion"] + extra + RES_KEYS:
+    for key in ["FullDPS", "TotalEHP", "Sustain", "Life", "Armour", "Evasion"] + extra + RES_KEYS:
         b, aft = before[key], res["after"][key]
-        if b == aft and key not in ("FullDPS", "Life", "TotalEHP"):
+        if b == aft and key not in CORE:
             continue
         if key in RES_KEYS:
             print(f"  {labels[key]:<14}{b:>9.0f}% -> {aft:>6.0f}%   ({aft - b:+.0f})")
@@ -271,6 +280,8 @@ def main():
             print(f"  {labels[key]:<14}{(b - 1) * 100:>9.1f}% -> {(aft - 1) * 100:>6.1f}%   ({d[key]:+.1f})")
         elif key in POINT_KEYS:
             print(f"  {labels[key]:<14}{b:>9.1f}% -> {aft:>6.1f}%   ({d[key]:+.1f})")
+        elif key == "Sustain":
+            print(f"  {labels[key]:<14}{b:>8.1f}/s -> {aft:>8.1f}/s   {d[key]:+6.1f}% of life/s")
         else:
             print(f"  {labels[key]:<14}{b:>10.1f} -> {aft:>10.1f}   {d[key]:+6.1f}%")
     if drop:

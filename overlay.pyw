@@ -149,7 +149,9 @@ def poe_focused():
 def fmt_stat(key, v):
     """Show a stat the way the character sheet does."""
     if key == "EffectiveMovementSpeedMod":
-        return f"{v * 100:.0f}%"
+        return f"{(v - 1) * 100:+.0f}%"
+    if key == "Sustain":
+        return f"{v:,.0f}/s" if v >= 10 else f"{v:.1f}/s"
     if key in gpx.POINT_KEYS or key in gpx.RES_KEYS:
         return f"{v:.0f}%"
     if key == "Speed":
@@ -1054,10 +1056,10 @@ class App:
                 tk.Label(row, text=m["line"], bg=PANEL, fg=TEXT, font=("Segoe UI", 9), anchor="w").pack(side="left")
             tk.Label(inner, text=f"For its level: {ip['forLevel']}", bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="e")
         tk.Frame(inner, bg="#6b5236", height=1, width=260).pack(pady=8)
-        rows = [("DPS", "FullDPS"), ("Life", "Life"), ("Effective HP", "TotalEHP")]
+        rows = [("Damage", "FullDPS"), ("Toughness", "TotalEHP"), ("Sustain", "Sustain")]
         # Stats the player chose to chase (resistances are listed below the bars).
         for k in sc["chased"]:
-            if k not in gpx.RES_KEYS and k != "Life" and (k, k) not in rows:
+            if k not in gpx.RES_KEYS and k not in ("Life", "EnergyShield") and k not in gpx.CORE:
                 rows.append((sc["labels"].get(k, k), k))
         grid = tk.Frame(inner, bg=PANEL)
         grid.pack(fill="x")
@@ -1073,6 +1075,10 @@ class App:
                      font=("Segoe UI", 9), anchor="e").grid(row=i, column=2, sticky="e", padx=(0, 6))
             tk.Label(grid, text=f"{v:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 10, "bold"), width=7, anchor="e").grid(row=i, column=3)
         before, after = r["before"], res["after"]
+        pool = [f"{lbl} {fmt_stat(k, before[k])} \u2192 {fmt_stat(k, after[k])}"
+                for lbl, k in (("Life", "Life"), ("ES", "EnergyShield")) if round(after[k]) != round(before[k])]
+        if pool:
+            tk.Label(inner, text="  ·  ".join(pool), bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(pady=(4, 0))
         res_changes = [f"{sc['labels'][k]} {before[k]:.0f} \u2192 {after[k]:.0f}%" for k in gpx.RES_KEYS if after[k] != before[k]]
         if res_changes:
             tk.Label(inner, text="  ".join(res_changes), bg=PANEL, fg=TEXT, font=("Segoe UI", 9)).pack(pady=(6, 0))
