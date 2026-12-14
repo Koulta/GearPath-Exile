@@ -165,6 +165,10 @@ In game, hover an item and press your hotkey. A card with a glowing tier border
 appears by your cursor: verdict, tier, slot, DPS/Life/EHP bars and resistance
 changes. Click it or press Esc to close; it also fades after 10 seconds.
 
+Each stat row shows your number now → with the item, and the % change. **Effective HP**
+(EHP) is how much raw damage you can take before dying: life and energy shield, scaled
+up by your armour, evasion, block and resistances, as Path of Building works it out.
+
 How the two hotkey modes work:
 
 | Mode | What happens on a key press |

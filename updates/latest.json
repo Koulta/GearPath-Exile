@@ -1,4 +1,4 @@
 {
-  "version": "0.6.0",
-  "notes": "Automation: act and monster level read from the game log (no restart), level-up reminder, gear and skill memory refreshes itself, settings apply as you change them, optional Start with Windows, old update packages tidy themselves."
+  "version": "0.6.1",
+  "notes": "Item cards show before -> after for DPS, Life, Effective HP and resistances. EHP renamed Effective HP."
 }

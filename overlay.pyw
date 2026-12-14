@@ -145,6 +145,19 @@ def poe_focused():
     return buf.value.strip() == "Path of Exile 2"
 
 
+
+def fmt_stat(key, v):
+    """Show a stat the way the character sheet does."""
+    if key == "EffectiveMovementSpeedMod":
+        return f"{v * 100:.0f}%"
+    if key in gpx.POINT_KEYS or key in gpx.RES_KEYS:
+        return f"{v:.0f}%"
+    if key == "Speed":
+        return f"{v:.2f}/s"
+    if abs(v) >= 10000:
+        return f"{v / 1000:.1f}k"
+    return f"{v:,.0f}"
+
 class KEYBDINPUT(ctypes.Structure):
     _fields_ = [("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD),
                 ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
@@ -1041,7 +1054,7 @@ class App:
                 tk.Label(row, text=m["line"], bg=PANEL, fg=TEXT, font=("Segoe UI", 9), anchor="w").pack(side="left")
             tk.Label(inner, text=f"For its level: {ip['forLevel']}", bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="e")
         tk.Frame(inner, bg="#6b5236", height=1, width=260).pack(pady=8)
-        rows = [("DPS", "FullDPS"), ("Life", "Life"), ("EHP", "TotalEHP")]
+        rows = [("DPS", "FullDPS"), ("Life", "Life"), ("Effective HP", "TotalEHP")]
         # Stats the player chose to chase (resistances are listed below the bars).
         for k in sc["chased"]:
             if k not in gpx.RES_KEYS and k != "Life" and (k, k) not in rows:
@@ -1051,13 +1064,16 @@ class App:
         for i, (label, key) in enumerate(rows):
             v = d[key]
             col = GOOD if v > 0.05 else BAD if v < -0.05 else MUTED
-            tk.Label(grid, text=label, bg=PANEL, fg=MUTED, font=("Segoe UI", 10), width=14, anchor="w").grid(row=i, column=0, sticky="w")
-            bar = tk.Canvas(grid, width=150, height=8, bg="#0a0706", highlightthickness=0)
+            tk.Label(grid, text=label, bg=PANEL, fg=MUTED, font=("Segoe UI", 10), width=12, anchor="w").grid(row=i, column=0, sticky="w")
+            bar = tk.Canvas(grid, width=110, height=8, bg="#0a0706", highlightthickness=0)
             bar.grid(row=i, column=1, padx=6, pady=3)
-            bar.create_rectangle(0, 0, min(150, abs(v) / 45 * 150), 8, fill=col, width=0)
-            tk.Label(grid, text=f"{v:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 10, "bold"), width=8, anchor="e").grid(row=i, column=2)
+            bar.create_rectangle(0, 0, min(110, abs(v) / 45 * 110), 8, fill=col, width=0)
+            b0, a0 = r["before"].get(key, 0), res["after"].get(key, 0)
+            tk.Label(grid, text=f"{fmt_stat(key, b0)} \u2192 {fmt_stat(key, a0)}", bg=PANEL, fg=TEXT,
+                     font=("Segoe UI", 9), anchor="e").grid(row=i, column=2, sticky="e", padx=(0, 6))
+            tk.Label(grid, text=f"{v:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 10, "bold"), width=7, anchor="e").grid(row=i, column=3)
         before, after = r["before"], res["after"]
-        res_changes = [f"{sc['labels'][k]} {after[k] - before[k]:+.0f}" for k in gpx.RES_KEYS if after[k] != before[k]]
+        res_changes = [f"{sc['labels'][k]} {before[k]:.0f} \u2192 {after[k]:.0f}%" for k in gpx.RES_KEYS if after[k] != before[k]]
         if res_changes:
             tk.Label(inner, text="  ".join(res_changes), bg=PANEL, fg=TEXT, font=("Segoe UI", 9)).pack(pady=(6, 0))
         if sc["drop"]:
