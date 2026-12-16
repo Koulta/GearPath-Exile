@@ -95,6 +95,11 @@ mouse and the previous window back when it's done.
 If GGG's servers answer "Response code: 500" (a GGG bug, e.g. while Skewer is equipped),
 nothing is saved and GearPath says so: unequip Skewer, change area in game, and sync again.
 
+**No typing after a sync:** the Character sheet boxes only exist to check the build against
+your real character. A sync rebuilds the build from your real character, so it clears those
+boxes and turns the check off. You can still type numbers to double-check; GearPath uses
+them until your next sync.
+
 **Main skill:** an import resets Path of Building's main skill to the first skill group.
 GearPath keeps its own **Main skill** setting (first taken from your saved build) and
 applies it after every sync and import, so damage is always judged by the skill you use.

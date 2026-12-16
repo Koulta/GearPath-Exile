@@ -494,12 +494,15 @@ class App:
                 self.set_status(f"Hotkey not recognised: {e}", BAD)
                 return
         before = {k: self.s.get(k) for k in ("hotkey", "build", "use_installed_pob", "follow_pob", "progress")}
+        new_sheet = {k: v.get().strip() for k, v in self.sheet_vars.items()}
+        if new_sheet != (self.s.get("sheet") or {}) and any(new_sheet.values()):
+            self.s["sheet_at"] = time.time()      # typed after the last sync: check against it
         self.s.update(hotkey=hotkey, build=self.build_var.get().strip(), only_poe=self.only_poe_var.get(),
                       use_installed_pob=self.installed_var.get(),
                       auto_update=self.auto_update_var.get(), auto_reload=self.auto_reload_var.get(),
                       focus=self.focus_var.get(), chase=[v.get() for v in self.chase_vars],
                       auto_app_update=self.auto_app_var.get(), progress=self.progress_var.get(),
-                      sheet={k: v.get().strip() for k, v in self.sheet_vars.items()},
+                      sheet=new_sheet,
                       follow_pob=self.follow_var.get(), start_with_windows=self.startup_var.get(),
                       animate=self.animate_var.get())
         if save:
@@ -845,7 +848,13 @@ class App:
     def update_match(self):
         pct, parts = self.build_match()
         if pct is None:
-            self.match_label.config(text="Build match: type Life, ES, Fire res and skill DPS from your character sheet to check", fg=MUTED)
+            if self.s.get("synced_at"):
+                when = time.strftime("%b %d, %I:%M %p", time.localtime(self.s["synced_at"]))
+                self.match_label.config(text=f"Build synced from your character ({when}): nothing to type. "
+                                             "Optional: type numbers from your character sheet to double-check.", fg=GOOD)
+            else:
+                self.match_label.config(text="Build match: press Sync character, or type Life, ES, Fire res and skill DPS "
+                                             "from your character sheet to check", fg=MUTED)
             return
         col = GOOD if pct >= MATCH_OK else "#e0b050" if pct >= 85 else BAD
         hint = "" if pct >= MATCH_OK else "  (update your build or progress)"
@@ -875,6 +884,13 @@ class App:
                     self.set_status(msg[1], BAD)
                 elif msg[0] == "synced":
                     self.sync_btn.state(["!disabled"])
+                    # The build now comes straight from your character, so numbers typed from
+                    # the character sheet before the sync are out of date: clear them.
+                    self.s["synced_at"] = time.time()
+                    self.s["sheet"] = {k: "" for k, _ in SHEET}
+                    for v in self.sheet_vars.values():
+                        v.set("")
+                    save_settings(self.s)
                     self.set_status(msg[1] + " Reloading your build…", GOOD)
                     if not self.engine_starting:
                         self.start_engine(note=msg[1] + " Reloading your build…")

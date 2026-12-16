@@ -1,4 +1,4 @@
 {
-  "version": "0.6.6",
-  "notes": "Sync character: one click imports your character through Path of Building's own controls (Ctrl+I, import buttons, Save) and reloads, with a front-window check before every input and a button check before the first click. Main skill setting kept through every import. Skills remembered by name."
+  "version": "0.6.7",
+  "notes": "After Sync character, the character-sheet boxes clear themselves and the build-match check switches off: nothing to type. Optional numbers you type later are used until the next sync."
 }
