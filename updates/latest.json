@@ -1,4 +1,4 @@
 {
-  "version": "0.6.4",
-  "notes": "New look: plain verdict grades on a forged-gold colour scale (no MMO rarity colours), card reveal animation (fade, rise, border flare; Major upgrades glow), optional in Settings. Lines Path of Building can't calculate are marked ? and can make a verdict Uncertain."
+  "version": "0.6.5",
+  "notes": "Resistances toward the cap now count in the score (+0.5% per elemental point, +0.25% chaos; points lost below cap count against). New Resistances row on the card."
 }

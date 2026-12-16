@@ -16,6 +16,10 @@ import argparse, base64, json, os, re, subprocess, sys, tempfile, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES_KEYS = ["FireResist", "ColdResist", "LightningResist", "ChaosResist"]
 RES_CAP = 75
+# Each resistance point you gain toward the cap is worth this many % on the score
+# (elemental 0.5, chaos 0.25). Points above the cap count for nothing; points lost
+# below the cap count against the item. Idea from PoE Upgrade Checker's scoring.
+RES_POINT = {"FireResist": 0.5, "ColdResist": 0.5, "LightningResist": 0.5, "ChaosResist": 0.25}
 
 
 def load_build_xml(src: str) -> str:
@@ -296,6 +300,10 @@ def score(r, prefs=None):
         losses = sum(wt * max(-d.get(k, 0), 0) for k, wt in w.items())
         # Normalise so Balanced (weights 1+1) reads like the old "best of DPS/EHP" scale.
         net = (gains - losses) * 2 / total_w
+        res_score = sum(RES_POINT[k] * d.get(k, 0) for k in RES_KEYS)
+        net += res_score
+        gains += max(res_score, 0)
+        res["res_score"] = res_score
         drop = [labels[k] for k in RES_KEYS if after[k] < before[k] and after[k] < RES_CAP and before[k] >= RES_CAP]
         v = verdict(net, gains, drop)
         scored.append((net, res, d, drop, v))
@@ -308,7 +316,7 @@ def score(r, prefs=None):
     t = tier(net, v)
     if unsupported and v != "UPGRADE" and not drop:
         t = "Uncertain"
-    return {"unsupported": unsupported, "res": res, "delta": d, "drop": drop, "verdict": v, "tier": t, "net": net,
+    return {"res_score": res.get("res_score", 0), "unsupported": unsupported, "res": res, "delta": d, "drop": drop, "verdict": v, "tier": t, "net": net,
             "labels": labels, "scored": scored, "chased": chased,
             "itemPower": ip, "keep": keep_reason(ip, v)}
 
@@ -346,6 +354,8 @@ def main():
     print(f"  {it['name']}  ({it['type']})")
     print(f"  Slot: {res['slot']}  -  replaces {res['replaces']}")
     print(f"  Verdict: {v}   Tier: {sc['tier']}   (weighted {sc['net']:+.1f}%, focus: {a.focus})")
+    if sc.get("res_score"):
+        print(f"  Resistances toward cap: {sc['res_score']:+.1f}% of that")
     ip = sc["itemPower"]
     if ip and ip.get("unique"):
         print("  Item Power: unique (not graded)")

@@ -200,6 +200,11 @@ Building, before → after:
 | **Toughness** | How big a hit you can take | Effective HP: life and energy shield, scaled up by armour, evasion, block and resistances |
 | **Sustain** | How fast you heal | Life per second from regeneration, leech and life on hit. The % is the change as a share of your maximum life |
 
+**Resistances** get their own row: every point you gain toward the 75% cap adds 0.5% to the
+score (chaos 0.25%), and every point you lose below the cap takes it away. Points above
+the cap count for nothing. An item that drops an already-capped resistance below the cap
+is always a Skip.
+
 Life and energy shield changes show as a small line under the rows (they're already part
 of Toughness), with resistance changes below that.
 

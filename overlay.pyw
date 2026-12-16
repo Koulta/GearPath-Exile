@@ -1162,6 +1162,16 @@ class App:
                      font=("Segoe UI", 9), anchor="e").grid(row=i, column=1, sticky="e", padx=(0, 8))
             tk.Label(grid, text=f"{v:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 9, "bold"), width=7, anchor="e").grid(row=i, column=2)
         before, after = r["before"], res["after"]
+        rs = sc.get("res_score", 0)
+        moved = [k for k in gpx.RES_KEYS if round(d.get(k, 0)) != 0]
+        if moved:
+            i = len(rows)
+            pts = sum(d[k] for k in moved)
+            col = GOOD if rs > 0.05 else BAD if rs < -0.05 else MUTED
+            tk.Label(grid, text="Resistances", bg=PANEL, fg=MUTED, font=("Segoe UI", 9), anchor="w").grid(row=i, column=0, sticky="w")
+            tk.Label(grid, text=f"{pts:+.0f} points toward cap", bg=PANEL, fg=TEXT, font=("Segoe UI", 9),
+                     anchor="e").grid(row=i, column=1, sticky="e", padx=(0, 8))
+            tk.Label(grid, text=f"{rs:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 9, "bold"), width=7, anchor="e").grid(row=i, column=2)
         pool = [f"{lbl} {fmt_stat(k, before[k])} \u2192 {fmt_stat(k, after[k])}"
                 for lbl, k in (("Life", "Life"), ("ES", "EnergyShield")) if round(after[k]) != round(before[k])]
         if pool:
