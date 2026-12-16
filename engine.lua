@@ -141,6 +141,44 @@ local function groupText(g)
 	return table.concat(t, "\n") .. "\n"
 end
 
+-- A skill group's name: its label, or its first active (non-support) gem. Imported
+-- groups have no label, so the gem name is what identifies them across imports.
+local function groupName(g)
+	if g.label and g.label:match("%S") then return g.label end
+	for _, gem in ipairs(g.gemList or {}) do
+		local ge = gem.gemData and gem.gemData.grantedEffect
+		if gem.nameSpec and gem.nameSpec ~= "" and not (ge and ge.support) then return gem.nameSpec end
+	end
+	return nil
+end
+
+local function skillNames()
+	local names = {}
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		local n = groupName(g)
+		if n and g.enabled ~= false then names[#names + 1] = n end
+	end
+	return names
+end
+
+-- Make the named skill the main skill (Path of Building's import resets it to the first group).
+-- Only the group we flagged for Full DPS is un-flagged again when the main skill changes,
+-- so switching back and forth never leaves extra skills counted in your DPS.
+local flagged
+local function setMain(name)
+	for i, g in ipairs(build.skillsTab.socketGroupList) do
+		if groupName(g) == name then
+			if flagged and flagged.group ~= g then flagged.group.includeInFullDPS = flagged.was end
+			if not (flagged and flagged.group == g) then flagged = { group = g, was = g.includeInFullDPS } end
+			build.mainSocketGroup = i
+			g.includeInFullDPS = true
+			settle()
+			return true
+		end
+	end
+	return false
+end
+
 local function snapshot()
 	local items, skills = {}, {}
 	for _, slot in ipairs(GEAR_SLOTS) do
@@ -149,8 +187,9 @@ local function snapshot()
 		if it then items[slot] = it.raw or it:BuildRaw() end
 	end
 	for i, g in ipairs(build.skillsTab.socketGroupList) do
-		if g.label and g.label:match("%S") and g.gemList and #g.gemList > 0 then
-			skills[#skills + 1] = { label = g.label, text = groupText(g), main = (i == build.mainSocketGroup) }
+		local n = groupName(g)
+		if n and g.gemList and #g.gemList > 0 then
+			skills[#skills + 1] = { label = n, text = groupText(g), main = (i == build.mainSocketGroup) }
 		end
 	end
 	return { items = items, skills = skills }
@@ -177,7 +216,7 @@ local function fillGaps(memory)
 	for _, sk in ipairs(memory.skills or {}) do
 		local have
 		for _, g in ipairs(build.skillsTab.socketGroupList) do
-			if g.label == sk.label then have = g; break end
+			if groupName(g) == sk.label then have = g; break end
 		end
 		if not have then
 			build.skillsTab:PasteSocketGroup(sk.text)
@@ -209,6 +248,8 @@ local function baseline()
 		Spirit = o.Spirit, FireResist = o.FireResist, ColdResist = o.ColdResist,
 		LightningResist = o.LightningResist, ChaosResist = o.ChaosResist,
 		DPS = (o.FullDPS and o.FullDPS > 0) and o.FullDPS or o.CombinedDPS,
+		mainSkill = groupName(build.skillsTab.socketGroupList[build.mainSocketGroup] or {}),
+		skills = skillNames(),
 	}
 end
 
@@ -319,7 +360,12 @@ if args[1] == "--serve" then
 				if req.saveTo then return { ok = true, saved = saveTo(req.saveTo) } end
 				local filled
 				if req.memory then filled = fillGaps(req.memory) end
+				local mainSet
+				if req.mainSkill and req.mainSkill ~= "" then mainSet = setMain(req.mainSkill) end
 				if req.progress then applyProgress(req.progress) end
+				if req.mainSkill and not req.item and not filled then
+					return { ok = true, mainSet = mainSet, baseline = baseline() }
+				end
 				if filled and not req.item then
 					return { ok = true, filled = filled, baseline = baseline() }
 				end

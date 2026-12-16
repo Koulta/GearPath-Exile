@@ -22,6 +22,7 @@ import gpx  # noqa: E402  (shared scoring and helpers)
 import update_data  # noqa: E402
 import app_update  # noqa: E402
 import gamelog  # noqa: E402
+import pob_sync  # noqa: E402
 
 APP = "GearPath Exile"
 SETTINGS_DIR = os.path.join(os.environ.get("APPDATA", HERE), APP)
@@ -31,7 +32,7 @@ DEFAULTS = {"hotkey": "Ctrl+C", "build": "", "pob": "", "only_poe": True, "card_
             "focus": "Balanced", "chase": ["None", "None", "None"],
             "auto_app_update": True, "progress": "Auto (from the game)",
             "sheet": {"Life": "", "EnergyShield": "", "FireResist": "", "DPS": ""},
-            "follow_pob": False, "start_with_windows": False, "client_txt": "", "animate": True}
+            "follow_pob": False, "start_with_windows": False, "client_txt": "", "animate": True, "main_skill": ""}
 MEMORY_PATH = os.path.join(SETTINGS_DIR, "memory.json")
 POB2_BUILDS = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds")
 AUTO_PROGRESS = "Auto (from the game)"
@@ -415,9 +416,19 @@ class App:
         pob_box.grid(row=10, column=0, columnspan=3, sticky="w", pady=(2, 6))
         pob_row = tk.Frame(pob_box, bg=BG)
         pob_row.pack(anchor="w")
+        self.sync_btn = ttk.Button(pob_row, text="Sync character", command=self.sync_character)
+        self.sync_btn.pack(side="left", padx=(0, 6))
         ttk.Button(pob_row, text="Remember my gear & skills", command=self.remember_build).pack(side="left")
         ttk.Button(pob_row, text="Forget", command=self.forget_memory).pack(side="left", padx=6)
         ttk.Button(pob_row, text="Send build to Path of Building", command=self.send_to_pob).pack(side="left")
+        main_row = tk.Frame(pob_box, bg=BG)
+        main_row.pack(anchor="w", pady=(6, 0))
+        tk.Label(main_row, text="Main skill", bg=BG, fg=TEXT).pack(side="left", padx=(0, 8))
+        self.main_skill_var = tk.StringVar(value=self.s.get("main_skill", ""))
+        self.main_skill_box = ttk.Combobox(main_row, textvariable=self.main_skill_var, values=[], state="readonly", width=24)
+        self.main_skill_box.pack(side="left")
+        self.main_skill_box.bind("<<ComboboxSelected>>", self.on_main_skill)
+        tk.Label(main_row, text="The skill your damage is judged by. Kept through every sync and import.", bg=BG, fg=MUTED).pack(side="left", padx=8)
         self.memory_label = tk.Label(pob_box, text="", bg=BG, fg=MUTED, justify="left", wraplength=640)
         self.memory_label.pack(anchor="w", pady=(4, 0))
 
@@ -573,6 +584,13 @@ class App:
             try:
                 eng = Engine(pob, xml)
                 payload = {"memory": self.memory_payload()}
+                # First run: take the main skill as saved in the build file (before memory
+                # fills anything in). After that, your pick is kept through every import.
+                if not self.s.get("main_skill") and eng.baseline.get("mainSkill"):
+                    self.s["main_skill"] = eng.baseline["mainSkill"]
+                    save_settings(self.s)
+                if self.s.get("main_skill"):
+                    payload["mainSkill"] = self.s["main_skill"]
                 prog = self.current_progress_for_boot(eng)
                 if prog:
                     payload["progress"] = prog
@@ -599,6 +617,53 @@ class App:
                 e = {"raw": e}
             items[slot] = {"raw": e.get("raw"), "force": bool(e.get("worn")) and e.get("at", 0) > build_time}
         return {"items": items, "skills": m.get("skills") or []}
+
+    def update_main_skill(self):
+        """Fill the Main skill list from the build. The first time, take the build's own
+        main skill; after that your pick is kept (an import resets Path of Building's)."""
+        b = self.engine.baseline if self.engine else {}
+        names = list(dict.fromkeys(b.get("skills") or []))
+        self.main_skill_box.config(values=names)
+        if not self.s.get("main_skill") and b.get("mainSkill"):
+            self.s["main_skill"] = b["mainSkill"]
+            save_settings(self.s)
+        self.main_skill_var.set(self.s.get("main_skill", ""))
+
+    def on_main_skill(self, *_):
+        name = self.main_skill_var.get()
+        if not name or name == self.s.get("main_skill"):
+            return
+        self.s["main_skill"] = name
+        save_settings(self.s)
+        if self.engine:
+            r = self.engine.request({"mainSkill": name})
+            if r.get("mainSet"):
+                self.set_status(f"Main skill: {name}. {self.ready_text()}", GOOD)
+                self.update_match()
+            else:
+                self.set_status(f"{name} isn't in this build.", BAD)
+
+    def sync_character(self):
+        """Press Path of Building's own import buttons, then reload (see pob_sync.py)."""
+        build = self.s.get("build") or ""
+        if not build.lower().endswith(".xml"):
+            self.set_status("Sync needs your build to be a Path of Building save (.xml). Turn on "
+                            "'Follow my latest Path of Building 2 save' or browse to it.", BAD)
+            return
+        self.sync_btn.state(["disabled"])
+        self.set_status("Syncing: Path of Building will come to the front for about 15 seconds. "
+                        "Don't touch the mouse or keyboard until it's done.")
+
+        def run():
+            try:
+                msg = pob_sync.sync(build, log=lambda m: self.q.put(("status", "Syncing: " + m)))
+                self.q.put(("synced", msg))
+            except pob_sync.SyncError as e:
+                self.q.put(("sync_failed", str(e)))
+            except Exception as e:  # noqa: BLE001
+                self.q.put(("sync_failed", f"Sync failed: {e}"))
+
+        self.root.after(400, lambda: threading.Thread(target=run, daemon=True).start())
 
     def update_memory_label(self):
         m = load_memory()
@@ -800,12 +865,21 @@ class App:
                     self.on_hotkey()
                 elif msg[0] == "engine":
                     self.engine = msg[1]
+                    self.update_main_skill()
                     self.set_status(self.ready_text(), GOOD)
                     self.update_match()
                     self.update_memory_label()
                     self.check_levelup()
                     self.update_game_label()
                 elif msg[0] == "error":
+                    self.set_status(msg[1], BAD)
+                elif msg[0] == "synced":
+                    self.sync_btn.state(["!disabled"])
+                    self.set_status(msg[1] + " Reloading your build…", GOOD)
+                    if not self.engine_starting:
+                        self.start_engine(note=msg[1] + " Reloading your build…")
+                elif msg[0] == "sync_failed":
+                    self.sync_btn.state(["!disabled"])
                     self.set_status(msg[1], BAD)
                 elif msg[0] == "status":
                     self.set_status(msg[1])

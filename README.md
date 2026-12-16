@@ -76,6 +76,29 @@ Path of Building 2 is where you edit your build; GearPath Exile follows it.
 GearPath never changes your Path of Building install or your own build files; it
 only reads them (and writes the separate "(GearPath)" copy when you ask).
 
+### Sync character (one click)
+
+**Sync character** updates your build from the game: GearPath brings Path of Building to
+the front and presses its own buttons for you (Import/Export Build → Passive Tree and
+Jewels → confirm → Items and Skills → save), then reloads. It takes about 15 seconds;
+don't touch the mouse or keyboard while it runs. Path of Building must be open with
+your build (sign in to its Path of Exile import once).
+
+Why this way: GearPath can't read your character from GGG itself. GGG isn't registering
+new apps right now, and borrowing another app's registration isn't allowed. Path of
+Building is registered, so it does the download, exactly as when you click.
+
+Safety: GearPath never sends anything to the game. Before every click and key press it
+checks that Path of Building is the window in front, and stops otherwise. It puts your
+mouse and the previous window back when it's done.
+
+If GGG's servers answer "Response code: 500" (a GGG bug, e.g. while Skewer is equipped),
+nothing is saved and GearPath says so: unequip Skewer, change area in game, and sync again.
+
+**Main skill:** an import resets Path of Building's main skill to the first skill group.
+GearPath keeps its own **Main skill** setting (first taken from your saved build) and
+applies it after every sync and import, so damage is always judged by the skill you use.
+
 ## What runs by itself
 
 | Automatic | How |
@@ -269,6 +292,7 @@ py gpx.py --build mybuild.txt --item someitem.txt --json
 | File | What it does |
 |---|---|
 | `overlay.pyw`, `GearPath Exile.bat` | The overlay: settings window, hotkey and result cards |
+| `pob_sync.py` | Sync character: presses Path of Building's own import buttons, checking it's the front window before every input |
 | `gpx.py` | The command you run. Decodes your build code, runs the engine, scores the result and prints the card |
 | `engine.lua` | Runs Path of Building headless, swaps the item into every valid slot and returns before/after stats. `--serve` keeps it running for the overlay |
 | `pob\` | Bundled Path of Building 2 code and game data (MIT licence) |

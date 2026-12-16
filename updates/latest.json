@@ -1,4 +1,4 @@
 {
-  "version": "0.6.5",
-  "notes": "Resistances toward the cap now count in the score (+0.5% per elemental point, +0.25% chaos; points lost below cap count against). New Resistances row on the card."
+  "version": "0.6.6",
+  "notes": "Sync character: one click imports your character through Path of Building's own controls (Ctrl+I, import buttons, Save) and reloads, with a front-window check before every input and a button check before the first click. Main skill setting kept through every import. Skills remembered by name."
 }
