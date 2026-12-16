@@ -12,7 +12,7 @@ Hotkey (change it in Settings):
 Read-only by design: no memory reading, no game-file changes, no automation.
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 """
-import ctypes, ctypes.wintypes as wt, json, os, queue, subprocess, sys, tempfile, threading, time
+import ctypes, ctypes.wintypes as wt, json, math, os, queue, subprocess, sys, tempfile, threading, time
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -31,7 +31,7 @@ DEFAULTS = {"hotkey": "Ctrl+C", "build": "", "pob": "", "only_poe": True, "card_
             "focus": "Balanced", "chase": ["None", "None", "None"],
             "auto_app_update": True, "progress": "Auto (from the game)",
             "sheet": {"Life": "", "EnergyShield": "", "FireResist": "", "DPS": ""},
-            "follow_pob": False, "start_with_windows": False, "client_txt": ""}
+            "follow_pob": False, "start_with_windows": False, "client_txt": "", "animate": True}
 MEMORY_PATH = os.path.join(SETTINGS_DIR, "memory.json")
 POB2_BUILDS = os.path.join(os.path.expanduser("~"), "Documents", "Path of Building (PoE2)", "Builds")
 AUTO_PROGRESS = "Auto (from the game)"
@@ -41,11 +41,21 @@ MATCH_OK = 95
 UPDATE_EVERY_HOURS = 6
 HOTKEY_PRESETS = ["Ctrl+C", "Alt+D", "Ctrl+D", "Ctrl+Shift+C", "F2", "F3", "F4"]
 
-TIER_COLORS = {"Junk": "#8a847a", "Common": "#e6e0d4", "Uncommon": "#4fd36a", "Rare": "#5b9bff",
-               "Epic": "#b86cff", "Legendary": "#ff8a1f", "Chase": "#35d6c6"}
+# Forged-metal scale: the better the result, the brighter the gold. No MMO rarity colours.
+TIER_COLORS = {"Major upgrade": "#f2c35b", "Strong upgrade": "#d9a441", "Upgrade": "#bf8a43",
+               "Small upgrade": "#a48a66", "Sidegrade": "#b9ae9b", "Skip": "#9a4a3f", "Uncertain": "#8fa3b3"}
+METAL = ["#6e6457", "#a48a66", "#bf8a43", "#d9a441", "#f2c35b"]   # ash -> tarnished -> bronze -> gold -> bright gold
 BG, PANEL, TEXT, MUTED, GOOD, BAD = "#0d0907", "#160f0b", "#d8cfc0", "#8f8374", "#5fd17a", "#ff6a5a"
 
 user32 = ctypes.windll.user32 if os.name == "nt" else None
+
+
+
+def mix(a, b, t):
+    """Blend two #rrggbb colours: t=0 gives a, t=1 gives b."""
+    ca = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    cb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(ca, cb))
 
 
 def load_memory():
@@ -430,7 +440,9 @@ class App:
         ttk.Checkbutton(frm, text="Update GearPath Exile automatically (new versions install and the app restarts itself)",
                         variable=self.auto_app_var).grid(row=15, column=0, columnspan=3, sticky="w", pady=(0, 4))
         ttk.Checkbutton(frm, text="Start with Windows (minimized, ready when you play)",
-                        variable=self.startup_var).grid(row=16, column=0, columnspan=3, sticky="w", pady=(0, 4))
+                        variable=self.startup_var).grid(row=16, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        self.animate_var = tk.BooleanVar(value=self.s.get("animate", True))
+        ttk.Checkbutton(frm, text="Animate the item card", variable=self.animate_var).grid(row=16, column=2, sticky="w", pady=(0, 4))
 
         ttk.Button(frm, text="Save and apply", command=self.apply).grid(row=17, column=0, sticky="w", pady=(12, 0))
         ttk.Button(frm, text="Test with sample item", command=self.test_sample).grid(row=17, column=1, sticky="w", pady=(12, 0))
@@ -477,7 +489,8 @@ class App:
                       focus=self.focus_var.get(), chase=[v.get() for v in self.chase_vars],
                       auto_app_update=self.auto_app_var.get(), progress=self.progress_var.get(),
                       sheet={k: v.get().strip() for k, v in self.sheet_vars.items()},
-                      follow_pob=self.follow_var.get(), start_with_windows=self.startup_var.get())
+                      follow_pob=self.follow_var.get(), start_with_windows=self.startup_var.get(),
+                      animate=self.animate_var.get())
         if save:
             save_settings(self.s)
         set_start_with_windows(self.s["start_with_windows"])
@@ -515,7 +528,7 @@ class App:
     def wire_auto_apply(self):
         """Dropdowns and checkboxes apply on change; typed boxes when you leave them."""
         for v in [self.focus_var, self.progress_var, self.only_poe_var, self.installed_var, self.auto_update_var,
-                  self.auto_reload_var, self.auto_app_var, self.follow_var, self.startup_var] + self.chase_vars:
+                  self.auto_reload_var, self.auto_app_var, self.follow_var, self.startup_var, self.animate_var] + self.chase_vars:
             v.trace_add("write", self.schedule_apply)
         self.hotkey_var.trace_add("write", lambda *_: self.schedule_apply() if self.hotkey_var.get() in HOTKEY_PRESETS else None)
         for w in self.root.winfo_children():
@@ -997,14 +1010,54 @@ class App:
         inner.pack(padx=2, pady=2)
         return c, inner
 
-    def place_card(self, c):
+    def place_card(self, c, accent=None):
         c.update_idletasks()
         x, y = self.root.winfo_pointerx() + 24, self.root.winfo_pointery() - 20
         sw, sh = c.winfo_screenwidth(), c.winfo_screenheight()
         x = min(x, sw - c.winfo_width() - 10)
         y = max(10, min(y, sh - c.winfo_height() - 10))
-        c.geometry(f"+{x}+{y}")
+        if self.s.get("animate", True) and accent:
+            self.animate_in(c, x, y, accent)
+        else:
+            c.geometry(f"+{x}+{y}")
         c.after(int(self.s.get("card_seconds", 10) * 1000), self.close_card)
+
+    def animate_in(self, c, x, y, accent):
+        """Reveal: the card fades in while rising 10 px, and its border flares hot
+        then cools to the result's colour, like metal pulled from a forge.
+        A major upgrade keeps a slow glow while it's open."""
+        steps, rise = 9, 10
+        flare = mix(accent, "#fff4d6", 0.75)
+
+        def frame(i):
+            if self.card is not c:
+                return
+            t = i / steps
+            ease = 1 - (1 - t) ** 3
+            try:
+                c.attributes("-alpha", min(0.97, ease))
+            except tk.TclError:
+                pass
+            c.geometry(f"+{x}+{int(y + rise * (1 - ease))}")
+            c.configure(bg=mix(flare, accent, ease))
+            if i < steps:
+                c.after(18, frame, i + 1)
+            elif accent == TIER_COLORS["Major upgrade"]:
+                c.after(400, breathe, 0)
+
+        def breathe(k):
+            if self.card is not c:
+                return
+            wave = (1 - math.cos(k / 40 * 2 * math.pi)) / 2      # 0..1 over ~2.4 s
+            c.configure(bg=mix(accent, "#fff0c8", 0.45 * wave))
+            c.after(60, breathe, (k + 1) % 40)
+
+        try:
+            c.attributes("-alpha", 0.0)
+        except tk.TclError:
+            pass
+        c.geometry(f"+{x}+{y + rise}")
+        frame(1)
 
     def show_message(self, text):
         c, inner = self.new_card("#6b5236")
@@ -1013,20 +1066,19 @@ class App:
 
     @staticmethod
     def power_color(p):
-        return TIER_COLORS["Legendary"] if p >= 70 else TIER_COLORS["Epic"] if p >= 50 else \
-            TIER_COLORS["Rare"] if p >= 30 else TIER_COLORS["Uncommon"] if p >= 15 else TIER_COLORS["Junk"]
+        return METAL[4] if p >= 70 else METAL[3] if p >= 50 else METAL[2] if p >= 30 else METAL[1] if p >= 15 else METAL[0]
 
     @staticmethod
     def tier_tag_color(m):
         if m.get("unknown"):
             return MUTED
         frac = (m["tiers"] - m["tier"]) / max(m["tiers"] - 1, 1)
-        return TIER_COLORS["Legendary"] if frac >= 0.85 else TIER_COLORS["Epic"] if frac >= 0.6 else \
-            TIER_COLORS["Rare"] if frac >= 0.35 else MUTED
+        return METAL[4] if frac >= 0.85 else METAL[3] if frac >= 0.6 else METAL[2] if frac >= 0.35 else MUTED
 
     def card_lines(self, inner, r, res, ip):
         """The new item's real lines next to the one you wear, like two tooltips."""
         eq = res.get("equipped")
+        unsupported = set((r.get("lines") or {}).get("unsupported") or []) | set((eq or {}).get("unsupported") or [])
         tiers = {m["line"]: m for m in (ip or {}).get("mods", [])} if ip and not ip.get("unique") else {}
         tk.Label(inner, text=f"VS {(eq['name'] if eq else 'EMPTY SLOT').upper()}", bg=PANEL, fg=MUTED,
                  font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(8, 2))
@@ -1040,7 +1092,10 @@ class App:
             tk.Label(box, text=g, bg=PANEL, fg=gc, font=("Segoe UI", 9, "bold"), width=2).grid(row=i, column=0, sticky="w")
             m = tiers.get(row["label"])
             tag = ("\u2013" if m.get("unknown") else f"T{m['tier']}") if m else ""
-            tk.Label(box, text=tag, bg=PANEL, fg=self.tier_tag_color(m) if m else MUTED, font=("Segoe UI", 8, "bold"),
+            nocalc = row["label"] in unsupported
+            if nocalc:
+                tag = "?"
+            tk.Label(box, text=tag, bg=PANEL, fg=TIER_COLORS["Uncertain"] if nocalc else self.tier_tag_color(m) if m else MUTED, font=("Segoe UI", 8, "bold"),
                      width=3, anchor="w").grid(row=i, column=1, sticky="w")
             lost = row["mark"] == "lost"
             if row.get("prop"):
@@ -1058,6 +1113,11 @@ class App:
             else:
                 right, rc = "", MUTED
             tk.Label(box, text=right, bg=PANEL, fg=rc, font=("Segoe UI", 8), anchor="e").grid(row=i, column=3, sticky="e", padx=(8, 0))
+        if unsupported:
+            n = len(unsupported)
+            tk.Label(inner, text=f"? Path of Building can't calculate {'this line' if n == 1 else f'these {n} lines'} yet: "
+                     "the totals below leave it out, so judge it yourself.", bg=PANEL, fg=TIER_COLORS["Uncertain"],
+                     font=("Segoe UI", 8), wraplength=380, justify="left").pack(anchor="w", pady=(4, 0))
 
     def show_card(self, r):
         sc = gpx.score(r, {"focus": self.s.get("focus"), "chase": self.s.get("chase")})
@@ -1066,7 +1126,7 @@ class App:
         c, inner = self.new_card(color)
         head = tk.Frame(inner, bg=PANEL)
         head.pack(fill="x")
-        tk.Label(head, text=f"{tier.upper()} · {verdict}", bg=PANEL, fg=color, font=("Segoe UI", 9, "bold")).pack(side="left", anchor="n")
+        tk.Label(head, text=tier.upper(), bg=PANEL, fg=color, font=("Segoe UI", 9, "bold")).pack(side="left", anchor="n")
         ip = sc.get("itemPower")
         if ip and not ip.get("unique"):
             pw = tk.Frame(head, bg=PANEL)
@@ -1074,7 +1134,7 @@ class App:
             tk.Label(pw, text=str(ip["power"]), bg=PANEL, fg=self.power_color(ip["power"]), font=("Georgia", 20, "bold")).pack(anchor="e")
             tk.Label(pw, text="ITEM POWER", bg=PANEL, fg=MUTED, font=("Segoe UI", 7, "bold")).pack(anchor="e")
         if sc.get("keep"):
-            tk.Label(inner, text=f"KEEP · {sc['keep']}", bg="#0f2a27", fg="#35d6c6", font=("Segoe UI", 8, "bold"), padx=6, pady=2).pack(anchor="w", pady=(4, 0))
+            tk.Label(inner, text=f"KEEP · {sc['keep']}", bg="#1c242a", fg="#8fa3b3", font=("Segoe UI", 8, "bold"), padx=6, pady=2).pack(anchor="w", pady=(4, 0))
         tk.Label(inner, text=r["item"]["name"], bg=PANEL, fg=color, font=("Georgia", 14)).pack(pady=(6, 0))
         sub = f"{res['slot']}"
         if ip and ip.get("itemLevel"):
@@ -1120,7 +1180,7 @@ class App:
             wear.pack(pady=(8, 0))
             wear.bind("<Button-1>", lambda e, slot=res["slot"], t=raw: (self.wear_item(slot, t), "break")[1])
         tk.Label(inner, text=f"Focus: {self.s.get('focus', 'Balanced')}  ·  Click or Esc to close", bg=PANEL, fg="#5a5046", font=("Segoe UI", 8)).pack(pady=(8, 0))
-        self.place_card(c)
+        self.place_card(c, color)
 
     def quit(self):
         if self.hk:

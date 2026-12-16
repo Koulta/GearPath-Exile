@@ -1,4 +1,4 @@
 {
-  "version": "0.6.3",
-  "notes": "Item cards compare real item lines side by side with what you wear (more/less, new, lost), with the build totals underneath."
+  "version": "0.6.4",
+  "notes": "New look: plain verdict grades on a forged-gold colour scale (no MMO rarity colours), card reveal animation (fade, rise, border flare; Major upgrades glow), optional in Settings. Lines Path of Building can't calculate are marked ? and can make a verdict Uncertain."
 }

@@ -12,7 +12,7 @@ changing anything in its folder.
 ```
   Doom Reaver, Dread Longsword  (Two Hand Sword)
   Slot: Weapon 1  -  replaces Grim Edge, Ritual Sword
-  Verdict: UPGRADE   Tier: Legendary
+  Verdict: UPGRADE   Tier: Major upgrade
   --------------------------------------------
   DPS                  9.9 ->       82.4   +735.3%
   Life               665.0 ->      623.0     -6.3%
@@ -115,7 +115,7 @@ of your build:
 - Item Power = the mods' scores added up, against a perfect 6-affix rare.
 - **For its level** grades the same mods only against tiers that can exist at the
   item's level, so a great early item still scores well.
-- The card lists the three best mods with their tiers.
+- The card tags each mod line with its tier (T1 = best).
 
 An item that's a **Skip** for your build but has Item Power or "for its level" of 55+
 gets a **KEEP** tag (strong mods / strong for its level): worth keeping for an alt,
@@ -161,9 +161,22 @@ Double-click **`GearPath Exile.bat`**. The settings window opens:
 3. **Save and apply.** After about 5 seconds the status says **Ready**. Press
    **Test with sample item** to see a card.
 
-In game, hover an item and press your hotkey. A card with a glowing tier border
-appears by your cursor: verdict, tier, slot, Damage/Toughness/Sustain bars and resistance
-changes. Click it or press Esc to close; it also fades after 10 seconds.
+In game, hover an item and press your hotkey. A card appears by your cursor: it fades in,
+rises slightly, and its border flares hot and cools to the result's colour (a major upgrade
+keeps a slow glow). Turn this off with **Animate the item card** in Settings.
+
+| Grade | When | Colour |
+|---|---|---|
+| Major upgrade | weighted gain 30% or more | bright gold |
+| Strong upgrade | 15–30% | gold |
+| Upgrade | 5–15% | bronze |
+| Small upgrade | 3–5% | tarnished bronze |
+| Sidegrade | within 3% either way, or a mix | bone |
+| Skip | a clear loss, or a capped resistance drops | dried red |
+| Uncertain | not an upgrade by the numbers, but the item has lines Path of Building can't calculate | steel |
+
+Lines Path of Building can't calculate yet get a **?** tag and a note under them, instead of
+silently counting as nothing.
 
 The card's main part is the item's **real lines next to the item you wear**, read from both
 items the same way their in-game tooltips show them:

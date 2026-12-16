@@ -177,11 +177,12 @@ def verdict(net: float, gains: float, res_drop: list) -> str:
 
 
 def tier(net: float, v: str) -> str:
+    """Plain-words grade of the verdict (shown at the top of the card)."""
     if v == "SKIP":
-        return "Junk"
+        return "Skip"
     if v == "SIDEGRADE":
-        return "Common"
-    return "Legendary" if net >= 30 else "Epic" if net >= 15 else "Rare" if net >= 5 else "Uncommon"
+        return "Sidegrade"
+    return "Major upgrade" if net >= 30 else "Strong upgrade" if net >= 15 else "Upgrade" if net >= 5 else "Small upgrade"
 
 
 KEEP_AT = 55   # Item Power (or "for its level") at which a Skip still says "Keep"
@@ -302,7 +303,12 @@ def score(r, prefs=None):
     net, res, d, drop, v = best
     chased = [k for k in w if k not in CORE]
     ip = r.get("itemPower")
-    return {"res": res, "delta": d, "drop": drop, "verdict": v, "tier": tier(net, v), "net": net,
+    # Lines Path of Building can't calculate: say so rather than pretend they're worth 0.
+    unsupported = list((r.get("lines") or {}).get("unsupported") or [])
+    t = tier(net, v)
+    if unsupported and v != "UPGRADE" and not drop:
+        t = "Uncertain"
+    return {"unsupported": unsupported, "res": res, "delta": d, "drop": drop, "verdict": v, "tier": t, "net": net,
             "labels": labels, "scored": scored, "chased": chased,
             "itemPower": ip, "keep": keep_reason(ip, v)}
 

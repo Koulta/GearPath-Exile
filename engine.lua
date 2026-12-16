@@ -240,13 +240,17 @@ local function describe(item)
 			end
 		end
 	end
-	local mods = {}
+	local mods, unsupported = {}, {}
 	for _, list in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
 		for _, ml in ipairs(list or {}) do
-			if ml.line and ml.line ~= "" then table.insert(mods, ml.line) end
+			if ml.line and ml.line ~= "" then
+				table.insert(mods, ml.line)
+				-- Path of Building shows these lines in red: it can't calculate them yet.
+				if ml.extra then table.insert(unsupported, ml.line) end
+			end
 		end
 	end
-	return { name = item.name, props = props, mods = mods }
+	return { name = item.name, props = props, mods = mods, unsupported = unsupported }
 end
 
 local function compare(raw, forcedSlot)
