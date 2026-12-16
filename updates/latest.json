@@ -1,4 +1,4 @@
 {
-  "version": "0.6.7",
-  "notes": "After Sync character, the character-sheet boxes clear themselves and the build-match check switches off: nothing to type. Optional numbers you type later are used until the next sync."
+  "version": "0.6.8",
+  "notes": "Settings show the numbers GearPath works from (Life, ES, Spirit, main-skill DPS, all four resistances), read-only from your synced build. Character sheet boxes marked optional."
 }

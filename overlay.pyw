@@ -394,11 +394,13 @@ class App:
         self.progress_var = tk.StringVar(value=self.s.get("progress") if self.s.get("progress") in PROGRESS else PROGRESS[0])
         ttk.Combobox(frm, textvariable=self.progress_var, values=PROGRESS, state="readonly", width=22).grid(row=7, column=1, sticky="w", pady=(6, 0))
         tk.Label(frm, text="Sets quest rewards, resistance penalty, enemy level", bg=BG, fg=MUTED).grid(row=7, column=2, sticky="w", padx=8, pady=(6, 0))
-        tk.Label(frm, text="Character sheet", bg=BG, fg=TEXT).grid(row=8, column=0, sticky="nw", pady=(6, 0))
+        tk.Label(frm, text="Character sheet\n(optional)", bg=BG, fg=TEXT, justify="left").grid(row=8, column=0, sticky="nw", pady=(6, 0))
         sheet_box = tk.Frame(frm, bg=BG)
         sheet_box.grid(row=8, column=1, columnspan=2, sticky="w", pady=4)
         sheet_row = tk.Frame(sheet_box, bg=BG)
         sheet_row.pack(anchor="w")
+        self.stats_label = tk.Label(sheet_box, text="", bg=BG, fg=TEXT, justify="left", wraplength=560)
+        self.stats_label.pack(anchor="w", pady=(4, 0))
         self.game_label = tk.Label(sheet_box, text="", bg=BG, fg=MUTED, justify="left", wraplength=560)
         self.game_label.pack(anchor="w", pady=(4, 0))
         self.sheet_vars = {}
@@ -845,7 +847,21 @@ class App:
             return None, []
         return round(100 * sum(scores) / len(scores)), parts
 
+    def update_stats(self):
+        """What GearPath is working from: your synced build, calculated by Path of Building
+        at your current progress. Read-only; nothing to type."""
+        b = self.engine.baseline if self.engine else {}
+        if not b or not hasattr(self, "stats_label"):
+            return
+        res = "  ".join(f"{n} {b.get(k, 0):.0f}%" for n, k in (("Fire", "FireResist"), ("Cold", "ColdResist"),
+                                                               ("Lightning", "LightningResist"), ("Chaos", "ChaosResist")))
+        skill = b.get("mainSkill") or "Main skill"
+        self.stats_label.config(text=f"From your build: Life {b.get('Life', 0):,.0f} · ES {b.get('EnergyShield', 0):,.0f} · "
+                                     f"Spirit {b.get('Spirit', 0):.0f} · {skill} DPS {b.get('DPS', 0):,.0f}\n"
+                                     f"Resistances: {res}")
+
     def update_match(self):
+        self.update_stats()
         pct, parts = self.build_match()
         if pct is None:
             if self.s.get("synced_at"):
