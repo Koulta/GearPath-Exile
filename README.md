@@ -165,7 +165,21 @@ In game, hover an item and press your hotkey. A card with a glowing tier border
 appears by your cursor: verdict, tier, slot, Damage/Toughness/Sustain bars and resistance
 changes. Click it or press Esc to close; it also fades after 10 seconds.
 
-The card has three rows, each showing your number now → with the item and the change:
+The card's main part is the item's **real lines next to the item you wear**, read from both
+items the same way their in-game tooltips show them:
+
+| Mark | Meaning |
+|---|---|
+| ▲ / ▼ | More / less of that stat than your current item, with "was …" |
+| + new | Your current item doesn't have this line |
+| − lost (struck out) | Your current item has this line and the new one doesn't |
+
+Weapons list their damage, attack speed and crit at the top; armour lists armour, evasion,
+energy shield and block. "Adds X to Y damage" lines on weapons are folded into the damage
+rows, as in game. T-tags show each mod's tier.
+
+Under that, **On your character** shows what the swap does to your whole build in Path of
+Building, before → after:
 
 | Row | What it answers | From Path of Building |
 |---|---|---|

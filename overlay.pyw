@@ -1024,6 +1024,41 @@ class App:
         return TIER_COLORS["Legendary"] if frac >= 0.85 else TIER_COLORS["Epic"] if frac >= 0.6 else \
             TIER_COLORS["Rare"] if frac >= 0.35 else MUTED
 
+    def card_lines(self, inner, r, res, ip):
+        """The new item's real lines next to the one you wear, like two tooltips."""
+        eq = res.get("equipped")
+        tiers = {m["line"]: m for m in (ip or {}).get("mods", [])} if ip and not ip.get("unique") else {}
+        tk.Label(inner, text=f"VS {(eq['name'] if eq else 'EMPTY SLOT').upper()}", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 7, "bold")).pack(anchor="w", pady=(8, 2))
+        box = tk.Frame(inner, bg=PANEL)
+        box.pack(fill="x")
+        box.columnconfigure(2, weight=1)
+        glyph = {"up": ("\u25b2", GOOD), "down": ("\u25bc", BAD), "same": ("\u2022", MUTED),
+                 "new": ("+", GOOD), "lost": ("\u2212", BAD)}
+        for i, row in enumerate(gpx.compare_lines(r.get("lines"), eq)):
+            g, gc = glyph[row["mark"]]
+            tk.Label(box, text=g, bg=PANEL, fg=gc, font=("Segoe UI", 9, "bold"), width=2).grid(row=i, column=0, sticky="w")
+            m = tiers.get(row["label"])
+            tag = ("\u2013" if m.get("unknown") else f"T{m['tier']}") if m else ""
+            tk.Label(box, text=tag, bg=PANEL, fg=self.tier_tag_color(m) if m else MUTED, font=("Segoe UI", 8, "bold"),
+                     width=3, anchor="w").grid(row=i, column=1, sticky="w")
+            lost = row["mark"] == "lost"
+            if row.get("prop"):
+                text = f"{row['label']}  {row['was'] if lost else row['now']}"
+            else:
+                text = row["was"] if lost else row["now"]
+            tk.Label(box, text=text, bg=PANEL, fg=MUTED if lost else TEXT, font=("Segoe UI", 9, "overstrike" if lost else "normal"),
+                     anchor="w", justify="left", wraplength=290).grid(row=i, column=2, sticky="w")
+            if lost:
+                right, rc = "lost", BAD
+            elif row["mark"] == "new":
+                right, rc = "new", GOOD
+            elif row["was"] and row["mark"] != "same":
+                right, rc = f"was {row['was']}", MUTED
+            else:
+                right, rc = "", MUTED
+            tk.Label(box, text=right, bg=PANEL, fg=rc, font=("Segoe UI", 8), anchor="e").grid(row=i, column=3, sticky="e", padx=(8, 0))
+
     def show_card(self, r):
         sc = gpx.score(r, {"focus": self.s.get("focus"), "chase": self.s.get("chase")})
         tier, verdict, res, d = sc["tier"], sc["verdict"], sc["res"], sc["delta"]
@@ -1041,39 +1076,31 @@ class App:
         if sc.get("keep"):
             tk.Label(inner, text=f"KEEP · {sc['keep']}", bg="#0f2a27", fg="#35d6c6", font=("Segoe UI", 8, "bold"), padx=6, pady=2).pack(anchor="w", pady=(4, 0))
         tk.Label(inner, text=r["item"]["name"], bg=PANEL, fg=color, font=("Georgia", 14)).pack(pady=(6, 0))
-        sub = f"{res['slot']} · replaces {res['replaces']}"
+        sub = f"{res['slot']}"
         if ip and ip.get("itemLevel"):
             sub += f" · ilvl {ip['itemLevel']}"
         tk.Label(inner, text=sub, bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack()
-        if ip and not ip.get("unique") and ip.get("mods"):
-            mods = tk.Frame(inner, bg=PANEL)
-            mods.pack(fill="x", pady=(6, 0))
-            for m in ip["mods"][:3]:
-                row = tk.Frame(mods, bg=PANEL)
-                row.pack(fill="x")
-                tag = "–" if m.get("unknown") else f"T{m['tier']}"
-                tk.Label(row, text=tag, bg=PANEL, fg=self.tier_tag_color(m), font=("Segoe UI", 9, "bold"), width=4, anchor="w").pack(side="left")
-                tk.Label(row, text=m["line"], bg=PANEL, fg=TEXT, font=("Segoe UI", 9), anchor="w").pack(side="left")
-            tk.Label(inner, text=f"For its level: {ip['forLevel']}", bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="e")
+        self.card_lines(inner, r, res, ip)
+        if ip and not ip.get("unique"):
+            tk.Label(inner, text=f"Item Power {ip['power']} · for its level {ip['forLevel']}", bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="e", pady=(2, 0))
         tk.Frame(inner, bg="#6b5236", height=1, width=260).pack(pady=8)
         rows = [("Damage", "FullDPS"), ("Toughness", "TotalEHP"), ("Sustain", "Sustain")]
-        # Stats the player chose to chase (resistances are listed below the bars).
+        # Stats the player chose to chase (resistances are listed below).
         for k in sc["chased"]:
             if k not in gpx.RES_KEYS and k not in ("Life", "EnergyShield") and k not in gpx.CORE:
                 rows.append((sc["labels"].get(k, k), k))
+        tk.Label(inner, text="ON YOUR CHARACTER", bg=PANEL, fg=MUTED, font=("Segoe UI", 7, "bold")).pack(anchor="w")
         grid = tk.Frame(inner, bg=PANEL)
         grid.pack(fill="x")
+        grid.columnconfigure(1, weight=1)
         for i, (label, key) in enumerate(rows):
             v = d[key]
             col = GOOD if v > 0.05 else BAD if v < -0.05 else MUTED
-            tk.Label(grid, text=label, bg=PANEL, fg=MUTED, font=("Segoe UI", 10), width=12, anchor="w").grid(row=i, column=0, sticky="w")
-            bar = tk.Canvas(grid, width=110, height=8, bg="#0a0706", highlightthickness=0)
-            bar.grid(row=i, column=1, padx=6, pady=3)
-            bar.create_rectangle(0, 0, min(110, abs(v) / 45 * 110), 8, fill=col, width=0)
+            tk.Label(grid, text=label, bg=PANEL, fg=MUTED, font=("Segoe UI", 9), anchor="w").grid(row=i, column=0, sticky="w")
             b0, a0 = r["before"].get(key, 0), res["after"].get(key, 0)
             tk.Label(grid, text=f"{fmt_stat(key, b0)} \u2192 {fmt_stat(key, a0)}", bg=PANEL, fg=TEXT,
-                     font=("Segoe UI", 9), anchor="e").grid(row=i, column=2, sticky="e", padx=(0, 6))
-            tk.Label(grid, text=f"{v:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 10, "bold"), width=7, anchor="e").grid(row=i, column=3)
+                     font=("Segoe UI", 9), anchor="e").grid(row=i, column=1, sticky="e", padx=(0, 8))
+            tk.Label(grid, text=f"{v:+.1f}%", bg=PANEL, fg=col, font=("Segoe UI", 9, "bold"), width=7, anchor="e").grid(row=i, column=2)
         before, after = r["before"], res["after"]
         pool = [f"{lbl} {fmt_stat(k, before[k])} \u2192 {fmt_stat(k, after[k])}"
                 for lbl, k in (("Life", "Life"), ("ES", "EnergyShield")) if round(after[k]) != round(before[k])]

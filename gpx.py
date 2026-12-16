@@ -11,7 +11,7 @@ never sends input to the game.
     python gpx.py --build mybuild.txt --item item.txt
     python gpx.py --build sample --item samples/item_ring.txt
 """
-import argparse, base64, json, os, subprocess, sys, tempfile, zlib
+import argparse, base64, json, os, re, subprocess, sys, tempfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES_KEYS = ["FireResist", "ColdResist", "LightningResist", "ChaosResist"]
@@ -198,6 +198,87 @@ def keep_reason(ip, verdict_):
     return None
 
 
+
+# --- Side-by-side item lines ------------------------------------------------------
+# The card's main body: the new item's real lines next to what you wear now, the way
+# the two tooltips read. No weights or guesses here, only the items' own numbers.
+_NUM = re.compile(r"[+-]?\d+(?:\.\d+)?")
+_ADDS = re.compile(r"^Adds \d+ to \d+ (Physical|Fire|Cold|Lightning|Chaos) Damage$")
+
+
+def _template(line):
+    return _NUM.sub("#", line).strip()
+
+
+def _size(nums):
+    return sum(abs(float(n)) for n in nums) / max(len(nums), 1)
+
+
+def _prop_text(p):
+    if "lo" in p:
+        return f"{p['lo']}\u2013{p['hi']}"
+    v = p["v"]
+    if p.get("pct"):
+        return f"{v:g}%"
+    return f"{v:.2f}" if isinstance(v, float) and v % 1 else f"{v:g}"
+
+
+def _prop_size(p):
+    return (p["lo"] + p["hi"]) / 2 if "lo" in p else p["v"]
+
+
+def _mark(new, old):
+    if new > old:
+        return "up"
+    if new < old:
+        return "down"
+    return "same"
+
+
+def compare_lines(new, old):
+    """Rows of {label, now, was, mark}. mark: up / down / same / new / lost.
+    "up" means more of that stat than the item you wear, nothing more."""
+    rows = []
+    new, old = new or {"props": [], "mods": []}, old or {"props": [], "mods": []}
+    oprops = {p["key"]: p for p in old["props"]}
+    seen = set()
+    for p in new["props"]:
+        o = oprops.get(p["key"])
+        seen.add(p["key"])
+        if o:
+            rows.append({"label": p["key"], "now": _prop_text(p), "was": _prop_text(o),
+                         "mark": _mark(_prop_size(p), _prop_size(o)), "prop": True})
+        else:
+            rows.append({"label": p["key"], "now": _prop_text(p), "was": None, "mark": "new", "prop": True})
+    for o in old["props"]:
+        if o["key"] not in seen:
+            rows.append({"label": o["key"], "now": None, "was": _prop_text(o), "mark": "lost", "prop": True})
+    # On weapons, "Adds X to Y <type> Damage" is already in that damage row above.
+    def shown(item):
+        has_dmg = any("lo" in p for p in item["props"])
+        return [l for l in item["mods"] if not (has_dmg and _ADDS.match(l))]
+    new, old = dict(new, mods=shown(new)), dict(old, mods=shown(old))
+    omods = {}
+    for line in old["mods"]:
+        omods.setdefault(_template(line), line)
+    used = set()
+    for line in new["mods"]:
+        t = _template(line)
+        o = omods.get(t)
+        if o and t not in used:
+            used.add(t)
+            mk = _mark(_size(_NUM.findall(line)), _size(_NUM.findall(o)))
+            pct = "%" if "#%" in t else ""
+            was = " to ".join(n + pct for n in _NUM.findall(o)) if mk != "same" else None
+            rows.append({"label": line, "now": line, "was": was, "mark": mk})
+        else:
+            rows.append({"label": line, "now": line, "was": None, "mark": "new"})
+    for t, line in omods.items():
+        if t not in used:
+            rows.append({"label": line, "now": None, "was": line, "mark": "lost"})
+    return rows
+
+
 def score(r, prefs=None):
     """Pick the best slot for the item and work out changes, verdict and tier,
     weighted by what the player said they're chasing."""
@@ -268,6 +349,19 @@ def main():
             print(f"    {'??' if m.get('unknown') else 'T%d/%d' % (m['tier'], m['tiers']):<6} {m['line']}")
     if sc["keep"]:
         print(f"  KEEP: {sc['keep']} (not an upgrade for this build, but a good item)")
+    print("  " + "-" * 44)
+    eq = res.get("equipped")
+    print(f"  vs {eq['name'] if eq else '(empty slot)'}")
+    sym = {"up": "+", "down": "-", "same": " ", "new": "+", "lost": "-"}
+    for row in compare_lines(r.get("lines"), eq):
+        if row["mark"] == "lost":
+            print(f"  -  {row['label']}   (lost)" if not row.get("prop") else f"  -  {row['label']} {row['was']}   (lost)")
+        elif row.get("prop"):
+            was = f"   was {row['was']}" if row["was"] and row["mark"] != "same" else ("   new" if row["mark"] == "new" else "")
+            print(f"  {sym[row['mark']]}  {row['label']} {row['now']}{was}")
+        else:
+            was = f"   was {row['was']}" if row["was"] else ("   new" if row["mark"] == "new" else "")
+            print(f"  {sym[row['mark']]}  {row['now']}{was}")
     print("  " + "-" * 44)
     extra = [k for k in sc["chased"] if k not in RES_KEYS and k not in ("Life", "Armour", "Evasion")]
     for key in ["FullDPS", "TotalEHP", "Sustain", "Life", "Armour", "Evasion"] + extra + RES_KEYS:

@@ -1,4 +1,4 @@
 {
-  "version": "0.6.2",
-  "notes": "Cleaner cards: three rows - Damage (DPS), Toughness (Effective HP) and new Sustain (life/sec from regen, leech and life on hit). Life/ES shown as a small line. Sustain counts in the verdict."
+  "version": "0.6.3",
+  "notes": "Item cards compare real item lines side by side with what you wear (more/less, new, lost), with the build totals underneath."
 }

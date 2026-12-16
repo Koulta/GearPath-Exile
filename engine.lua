@@ -213,6 +213,42 @@ local function baseline()
 end
 
 -- Compare one item (raw text as copied in game) against the loaded build.
+
+-- The item's own numbers, as its in-game tooltip shows them: the property block at the
+-- top (damage, speed, crit, defences) and every mod line. Used to compare item lines
+-- side by side, so the card shows real stats as well as the build totals.
+local DMG_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
+local function describe(item)
+	if not item then return nil end
+	local props = {}
+	local w = item.weaponData and item.weaponData[1]
+	if w then
+		for _, t in ipairs(DMG_TYPES) do
+			if w[t .. "Min"] then
+				table.insert(props, { key = t .. " Damage", lo = w[t .. "Min"], hi = w[t .. "Max"] })
+			end
+		end
+		if w.AttackRate then table.insert(props, { key = "Attacks per Second", v = w.AttackRate }) end
+		if w.CritChance then table.insert(props, { key = "Critical Hit Chance", v = w.CritChance, pct = true }) end
+	end
+	local a = item.armourData
+	if a then
+		for _, k in ipairs({ "Armour", "Evasion", "EnergyShield", "BlockChance" }) do
+			if (a[k] or 0) > 0 then
+				local name = ({ EnergyShield = "Energy Shield", BlockChance = "Block Chance" })[k] or k
+				table.insert(props, { key = name, v = a[k], pct = (k == "BlockChance") })
+			end
+		end
+	end
+	local mods = {}
+	for _, list in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+		for _, ml in ipairs(list or {}) do
+			if ml.line and ml.line ~= "" then table.insert(mods, ml.line) end
+		end
+	end
+	return { name = item.name, props = props, mods = mods }
+end
+
 local function compare(raw, forcedSlot)
 	raw = raw:gsub("\r\n", "\n")
 	local item = new("Item"):Item(raw)
@@ -243,11 +279,13 @@ local function compare(raw, forcedSlot)
 		local out = calcFunc({ repSlotName = slotName, repItem = item })
 		local sel = build.itemsTab.activeItemSet[slotName]
 		local equipped = sel and build.itemsTab.items[sel.selItemId or 0]
-		table.insert(results, { slot = slotName, replaces = equipped and equipped.name or "(empty)", after = pick(out) })
+		table.insert(results, { slot = slotName, replaces = equipped and equipped.name or "(empty)", after = pick(out),
+			equipped = describe(equipped) })
 	end
 	return {
 		ok = true,
 		item = { name = item.name, base = item.baseName, rarity = item.rarity, type = item.base.type },
+		lines = describe(item),
 		itemPower = ItemPower.score(item),
 		before = before,
 		results = results,
